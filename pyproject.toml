@@ -73,6 +73,7 @@ addopts = "--strict-config --strict-markers"
 markers = ["mlx: requires native MLX execution (Metal on Apple Silicon)"]
 
 [tool.uv]
+constraint-dependencies = ["filelock>=4.3.0"]
 environments = ["sys_platform == 'darwin' and platform_machine == 'arm64'"]
 required-environments = ["sys_platform == 'darwin' and platform_machine == 'arm64'"]
 
