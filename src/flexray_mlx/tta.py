@@ -232,8 +232,9 @@ def augment_sample(image: FloatArray, random: TorchRandom) -> tuple[FloatArray, 
 
     ``image`` is one prepared ``(C, H, W)`` float32 sample. Random draws are
     consumed in fxr's order. The CLAHE, gamma, contrast and sharpness steps clip
-    to [0, 1]; invert and noise do not. Fractional gamma is applied before its
-    clip, so negative values can produce NaN; clipping does not remove that NaN.
+    to [0, 1]; invert and noise do not. Negative values are clamped to zero
+    before fractional gamma so standardized or shifted inputs stay finite while
+    non-negative inputs remain unchanged.
     Returns the view and whether it was flipped (so logits can be unflipped).
     """
 
@@ -247,7 +248,11 @@ def augment_sample(image: FloatArray, random: TorchRandom) -> tuple[FloatArray, 
         image = clahe(image, clip_limit=random.uniform(1.0, 2.0), grid_size=(8, 8))
     elif choice < 0.35:
         gamma, gain = random.uniform(0.9, 1.1), random.uniform(0.9, 1.1)
-        image = np.clip(np.float32(gain) * np.power(image, np.float32(gamma)), 0, 1)
+        image = np.clip(
+            np.float32(gain) * np.power(np.maximum(image, np.float32(0.0)), np.float32(gamma)),
+            0,
+            1,
+        )
     if random.chance(0.25):
         image = cast(FloatArray, np.clip(image * np.float32(random.uniform(0.7, 1.3)), 0, 1))
     if random.chance(0.5):

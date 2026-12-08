@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Literal, NotRequired, Protocol, TypedDict
+from typing import NotRequired, Protocol, TypedDict
 
 import numpy as np
 from medmlx_core.outputs import RunResult as _RunResult
@@ -26,27 +25,6 @@ class NeuralRuntime(Protocol):
         padding: int | tuple[int, int] | None = 0,
     ) -> ArrayLayer:
         """Construct a two-dimensional MLX max-pooling layer."""
-        ...
-
-
-class TensorReader(Protocol):
-    def __enter__(self) -> TensorReader:
-        """Open the tensor-reader context."""
-        ...
-    def __exit__(self, *args: object) -> None:
-        """Close the tensor-reader context."""
-        ...
-    def keys(self) -> list[str]:
-        """List the named tensors in the checkpoint."""
-        ...
-    def get_tensor(self, name: str) -> HostArray:
-        """Read one named tensor as a host array."""
-        ...
-
-
-class SafetensorsRuntime(Protocol):
-    def safe_open(self, filename: str | Path, framework: Literal["np"]) -> TensorReader:
-        """Open named safetensors as NumPy arrays."""
         ...
 
 

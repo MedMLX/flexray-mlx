@@ -101,9 +101,9 @@ holds only `flux0375`; its `ensemble.json` still lists all five members in order
 with all five member folders.
 
 **Augmentation and normalization.** Augmented views follow FleXray's `tta_v3` chain:
-flips, inversion, CLAHE or gamma, contrast, sharpness and Gaussian noise. Gamma on
-negative normalized pixels can produce NaN, which the runner rejects. The released
-weights were trained with percentile normalization; other schemes are not validated.
+flips, inversion, CLAHE or gamma, contrast, sharpness and Gaussian noise. Negative
+normalized pixels are clamped to zero before gamma so augmented views stay finite.
+The released weights were trained with percentile normalization; other schemes are not validated.
 
 ### Python API
 
@@ -118,8 +118,8 @@ logits = model(np.zeros((1, 1, 256, 256), dtype=np.float32))  # Bx1x256x256 -> B
 ```
 
 - The member folder needs the released `config.yml` and `model.safetensors`. Loading
-  converts convolution weights to MLX layout and every tensor to float32, keeping the
-  names, and rejects tensor names or shapes that differ from the released network.
+  verifies that every tensor in `model.safetensors` is finite float32 under the released
+  names and shapes and converts convolution weights to MLX layout.
 - Inputs are prepared images; preparation, sigmoid, ensembling, TTA and source-grid
   restoration are up to you.
 - `flexray_mlx.tta.predict_with_tta(forward_fn, images, tta_samples=..., seed=..., normalizer=...)`

@@ -15,20 +15,20 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 import yaml
 from medmlx_core import import_mlx
+from medmlx_core.upsample import upsample_concat2d
+from medmlx_core.weights import load_tensors
 
-from flexray_mlx._kernels import upsample_concat
 from flexray_mlx._types import FloatArray
 
 if TYPE_CHECKING:
     from medmlx_core.typing import MlxRuntime
     from mlx.core import array
 
-    from flexray_mlx._types import NeuralRuntime, SafetensorsRuntime
+    from flexray_mlx._types import NeuralRuntime
 
 # Namespaces stay lazy until this native implementation is admitted.
 mx = cast("MlxRuntime", import_mlx())
 nn = cast("NeuralRuntime", import_module("mlx.nn"))
-safetensors = cast("SafetensorsRuntime", import_module("safetensors"))
 
 _FILTERS = (64, 128, 256, 512, 512, 720, 1024)
 
@@ -55,10 +55,12 @@ class FleXrayMlxModel:
                 section) and ``model.safetensors``.
 
         Raises:
-            ValueError: The config describes any other architecture or activation, or
-                the checkpoint's tensor names or shapes differ from that network.
-            OSError: ``config.yml`` or ``model.safetensors`` cannot be read.
-                Malformed files raise the YAML or safetensors library's own errors.
+            AssetNotReadyError: ``model.safetensors`` cannot be read, its names,
+                shapes or dtypes differ from the released network, or any tensor
+                contains non-finite values.
+            ValueError: The config describes any other architecture or activation.
+            OSError: ``config.yml`` cannot be read. Malformed YAML raises the
+                YAML library's own errors.
         """
         config = cast(
             dict[str, dict[str, object]],
@@ -87,29 +89,21 @@ class FleXrayMlxModel:
         if config.get("bottleneck_convs") not in (None, 3) or config.get("up_filters") is not None:
             raise ValueError("Unsupported FleXray MLX bottleneck or decoder configuration")
 
-        self.weights: dict[str, array] = {}
-        with safetensors.safe_open(bundle / "model.safetensors", framework="np") as reader:
-            for key in reader.keys():  # noqa: SIM118 - safe_open is not iterable
-                value = np.asarray(reader.get_tensor(key), dtype=np.float32)
-                # 4D weights are convolution kernels: OIHW -> OHWI. Norm weights are 1D.
-                if key.endswith("weight") and value.ndim == 4:
-                    value = value.transpose(0, 2, 3, 1)
-                self.weights[key] = mx.array(value)
-        # MLX is lazy; evaluate now so loading is complete before the first forward pass.
+        loaded = load_tensors(
+            bundle / "model.safetensors",
+            model_id="flexray",
+            label="FleXray",
+            shapes=_expected_shapes(),
+        )
+        # 4D weights are convolution kernels: OIHW -> OHWI. Norm weights are 1D.
+        self.weights: dict[str, array] = {
+            key: mx.transpose(value, (0, 2, 3, 1))
+            if key.endswith("weight") and value.ndim == 4
+            else value
+            for key, value in loaded.items()
+        }
+        # MLX is lazy; evaluate transposed weights before the first forward pass.
         mx.eval(*self.weights.values())
-        # Check every tensor name and shape once, so the forward graph is pure and
-        # never runs a different network. Missing, extra or misshaped tensors all
-        # raise ValueError here, before any inference.
-        shapes = _expected_shapes()
-        if self.weights.keys() != shapes.keys():
-            missing = sorted(shapes.keys() - self.weights.keys())
-            extra = sorted(self.weights.keys() - shapes.keys())
-            raise ValueError(
-                f"FleXray MLX tensor names differ: missing {missing[:3]}, unused {extra[:3]}"
-            )
-        for key, shape in shapes.items():
-            if tuple(self.weights[key].shape) != shape:
-                raise ValueError(f"FleXray MLX tensor {key} has shape {self.weights[key].shape}")
         self._pool = nn.MaxPool2d(kernel_size=2, stride=2)
         # One compiled pure function per residual block; mx.compile retraces when the
         # batch shape changes. Weights are captured as constants, which is valid
@@ -158,7 +152,10 @@ class FleXrayMlxModel:
         for index, skip in enumerate(reversed(skips)):
             # Preserve corner alignment and resized-before-skip channel order,
             # while avoiding the separate bilinear samples and resize tensor.
-            x = self._run_block(upsample_concat(x, skip, mx=mx), f"up_blocks.{index}")
+            x = self._run_block(
+                upsample_concat2d(x, skip, mode="bilinear", skip_first=False, mx=mx),
+                f"up_blocks.{index}",
+            )
         return _conv(self.weights, x, "output_conv", padding=0)
 
     def __call__(self, images: FloatArray) -> FloatArray:
@@ -237,11 +234,11 @@ def _block(weights: Mapping[str, array], x: array, prefix: str) -> array:
 
 
 def _expected_shapes() -> dict[str, tuple[int, ...]]:
-    """Every released tensor name with its loaded shape (convolutions in OHWI)."""
+    """Every released tensor name with its checkpoint shape (convolutions in OIHW)."""
     shapes: dict[str, tuple[int, ...]] = {}
 
     def conv(prefix: str, inputs: int, outputs: int, kernel: int) -> None:
-        shapes[f"{prefix}.weight"] = (outputs, kernel, kernel, inputs)
+        shapes[f"{prefix}.weight"] = (outputs, inputs, kernel, kernel)
         shapes[f"{prefix}.bias"] = (outputs,)
 
     def norm(prefix: str, channels: int) -> None:

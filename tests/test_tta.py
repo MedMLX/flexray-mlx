@@ -88,13 +88,13 @@ def test_standardize_matches_fxr(recorded: dict[str, HostArray], name: str) -> N
     """Compare standardization with source cases including constant inputs."""
     eps = 1e-3 if name == "near_constant" else 1e-8
     preprocessing = medmlx.ImagePreprocessing(normalization_scheme="standardize", eps=eps)
-    with np.errstate(invalid="ignore", divide="ignore"):
-        actual = preprocessing.normalize(standardize_inputs()[name])
+    actual = preprocessing.normalize(standardize_inputs()[name])
     assert actual.dtype == np.float32 and actual.flags.c_contiguous
     expected = recorded[f"standardize/{name}"]
     if name == "singleton":
-        # Both yield NaN from correction=1; NaN payload bits are platform-dependent.
-        assert np.isnan(actual).all() and np.isnan(expected).all()
+        # Upstream fxr yields NaN from correction=1; flexray-mlx guards 1x1 to 0.
+        assert np.isfinite(actual).all() and np.array_equal(actual, np.zeros_like(actual))
+        assert np.isnan(expected).all()
         return
     assert np.array_equal(actual.view(np.uint32), expected.view(np.uint32))
 
@@ -108,19 +108,24 @@ def test_seeded_convolution_tta_matches_fxr(
         normalization_scheme=scheme,
         percentiles=(0.5, 99.5) if scheme == "percentile_minmax" else None,
     )
-    with np.errstate(invalid="ignore"):
-        logits, probabilities = predict_with_tta(
-            tuple(SeededForward(s) for s in WEIGHT_SEEDS[:members]),
-            preprocessing.normalize(seeded_input()),
-            tta_samples=samples,
-            seed=seed,
-            normalizer=preprocessing.normalize,
-        )
+    logits, probabilities = predict_with_tta(
+        tuple(SeededForward(s) for s in WEIGHT_SEEDS[:members]),
+        preprocessing.normalize(seeded_input()),
+        tta_samples=samples,
+        seed=seed,
+        normalizer=preprocessing.normalize,
+    )
     shape = (2, 61, 24, 40)
     assert logits.shape == probabilities.shape == shape
     assert logits.dtype == probabilities.dtype == np.float32
     expected_probabilities = np.broadcast_to(recorded[f"probabilities/{name}"], shape)
     expected_logits = np.broadcast_to(recorded[f"logits/{name}"], shape)
+    if name == "standardize_gamma":
+        # Upstream fxr yields NaN from negative**gamma; flexray-mlx clamps negatives to 0.
+        assert np.isnan(expected_probabilities).all()
+        assert np.isfinite(probabilities).all() and np.isfinite(logits).all()
+        assert bool(((probabilities >= 0.0) & (probabilities <= 1.0)).all())
+        return
     # Observed maxima 1.7881393e-7 / 8.3446503e-7: convolution, sigmoid and
     # aggregation rounding; log-odds amplifies probability error.
     np.testing.assert_allclose(

@@ -292,8 +292,11 @@ def display_image(path: Path) -> Image.Image:
         InvalidInputError: The image is not 2D after grayscale conversion.
     """
 
-    image = _load_image_file(path)
-    array = _grayscale_pixels(image) if isinstance(image, Image.Image) else image
+    return _display_image_from_array(_load_grayscale_array(path))
+
+
+def _display_image_from_array(array: RealArray) -> Image.Image:
+    """Render one decoded 2D grayscale radiograph as an 8-bit display image."""
     values = _scale_numpy_integer_range(array, source_dtype=array.dtype)
     if values.ndim != 2:
         raise InvalidInputError("FleXray requires a 2D radiograph")
@@ -450,43 +453,12 @@ class ImagePreprocessing:
         decoded values into a constant zero image before that check.
         """
 
-        image = _load_image_file(path)
-        if isinstance(image, Image.Image):
-            return self._prepare_pillow(image)
-        return self._prepare_array(image)
-
-    def _prepare_pillow(self, image: Image.Image) -> FloatArray:
-        """Convert a raster image to grayscale and prepare it for inference."""
-        array = _grayscale_pixels(image)
-        return self._prepare_grayscale_array(array, source_dtype=array.dtype)
-
-    def _prepare_array(self, array: FloatArray) -> FloatArray:
-        # File inputs reach this only as decoded 2D DICOM pixels.
-        """Validate decoded DICOM pixels and prepare the grayscale array."""
-        np_array = np.asarray(array)
-        if np_array.size == 0:
-            raise ValueError("Image inputs must be non-empty.")
-        if np_array.ndim != 2:
-            raise ValueError(f"DICOM image inputs must have shape HxW; got {np_array.shape}.")
-        return self._prepare_grayscale_array(np_array, source_dtype=np_array.dtype)
-
-    def _prepare_grayscale_array(
-        self, array: RealArray, *, source_dtype: np.dtype[np.generic]
-    ) -> FloatArray:
-        """Scale, pad, resize, and normalize one grayscale image."""
+        array = _load_grayscale_array(path)
         if array.size == 0:
             raise ValueError("Image inputs must be non-empty.")
-        if self.scale == "zero_one":
-            values = _scale_numpy_integer_range(array, source_dtype=source_dtype)
-        else:
-            values = np.asarray(array, dtype=np.float32)
-        values = _check_pixel_values(np.array(values, copy=True)[None, None])[0, 0]
-        prepared = Image.fromarray(values)
-        if self.pad_to_square:
-            prepared = _pad_to_square(prepared)
-        height, width = self.image_size
-        resized = prepared.resize((width, height), resample=Image.Resampling.BILINEAR)
-        return self.normalize(np.array(resized, dtype=np.float32, copy=True)[None, None])
+        if array.ndim != 2:
+            raise ValueError(f"Image inputs must have shape HxW; got {array.shape}.")
+        return _prepare_grayscale_array(self, array, source_dtype=array.dtype)
 
     def normalize(self, batch: FloatArray) -> FloatArray:
         """Apply the configured per-sample or scalar normalization to ``BxCxHxW``.
@@ -501,9 +473,13 @@ class ImagePreprocessing:
             dims = tuple(range(1, normalized.ndim))
             mean = _standardize_mean(normalized)
             # Torch defaults to correction=1 and accumulates CPU variance in double.
-            std = normalized.std(axis=dims, keepdims=True, dtype=np.float64, ddof=1).astype(
-                np.float32
-            )
+            # Guard 1x1 (single-pixel) samples where ddof=1 would divide by 0 -> NaN.
+            if math.prod(normalized.shape[1:]) <= 1:
+                std = np.zeros_like(mean)
+            else:
+                std = normalized.std(axis=dims, keepdims=True, dtype=np.float64, ddof=1).astype(
+                    np.float32
+                )
             normalized = (normalized - mean) / (std + np.float32(self.eps))
         elif self.normalization_scheme == "minmax":
             batch_size = normalized.shape[0]
@@ -532,6 +508,31 @@ def _load_image_file(path: str | Path) -> Image.Image | FloatArray:
     with Image.open(path) as opened:
         opened.load()
         return opened.copy()
+
+
+def _load_grayscale_array(path: str | Path) -> RealArray:
+    """Load one DICOM or Pillow radiograph as a 2D grayscale array."""
+    image = _load_image_file(path)
+    return _grayscale_pixels(image) if isinstance(image, Image.Image) else image
+
+
+def _prepare_grayscale_array(
+    preprocessing: ImagePreprocessing, array: RealArray, *, source_dtype: np.dtype[np.generic]
+) -> FloatArray:
+    """Scale, pad, resize, and normalize one decoded 2D grayscale image."""
+    if array.size == 0:
+        raise ValueError("Image inputs must be non-empty.")
+    if preprocessing.scale == "zero_one":
+        values = _scale_numpy_integer_range(array, source_dtype=source_dtype)
+    else:
+        values = np.asarray(array, dtype=np.float32)
+    values = _check_pixel_values(np.array(values, copy=True)[None, None])[0, 0]
+    prepared = Image.fromarray(values)
+    if preprocessing.pad_to_square:
+        prepared = _pad_to_square(prepared)
+    height, width = preprocessing.image_size
+    resized = prepared.resize((width, height), resample=Image.Resampling.BILINEAR)
+    return preprocessing.normalize(np.array(resized, dtype=np.float32, copy=True)[None, None])
 
 
 def _standardize_mean(batch: FloatArray) -> FloatArray:
@@ -946,7 +947,6 @@ def _load_models(bundles: Sequence[Path]) -> tuple[Forward, ...]:
     inference.
     """
     from medmlx_core.runtime import import_mlx
-    from safetensors import SafetensorError
     from yaml import YAMLError
 
     import_mlx()
@@ -965,7 +965,6 @@ def _load_models(bundles: Sequence[Path]) -> tuple[Forward, ...]:
             TypeError,
             AttributeError,
             ValueError,
-            SafetensorError,
             YAMLError,
         ) as error:
             raise AssetNotReadyError(
@@ -1181,7 +1180,8 @@ def run(
     targets = output_targets(output_dir, _FILES, overwrite=overwrite, inputs=[source_path])
     destinations = tuple(targets.values())
     try:
-        source = display_image(source_path)
+        grayscale = _load_grayscale_array(source_path)
+        source = _display_image_from_array(grayscale)
     except InvalidInputError:
         # InvalidInputError is a ValueError; do not re-wrap it as unreadable input.
         raise
@@ -1227,7 +1227,7 @@ def run(
             ),
         )
     try:
-        prepared = preprocessing.prepare(source_path)
+        prepared = _prepare_grayscale_array(preprocessing, grayscale, source_dtype=grayscale.dtype)
     except _input_errors() as error:
         raise InvalidInputError(f"Unreadable FleXray radiograph {source_path}: {error}") from error
     probabilities = _predict(
