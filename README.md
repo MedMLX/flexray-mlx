@@ -1,16 +1,18 @@
 <div align="center">
 
-# flexray-mlx
+# FleXray
 
 Segment anatomical structures in radiographs with FleXray and native MLX.
 
-[![PyPI](https://img.shields.io/pypi/v/flexray-mlx)](https://pypi.org/project/flexray-mlx/)
-[![Python](https://img.shields.io/pypi/pyversions/flexray-mlx)](https://pypi.org/project/flexray-mlx/)
+[![PyPI](https://img.shields.io/pypi/v/flexray-mlx?color=555555)](https://pypi.org/project/flexray-mlx/)
+[![Python](https://img.shields.io/pypi/pyversions/flexray-mlx?color=555555)](https://pypi.org/project/flexray-mlx/)
 [![Downloads](https://raw.githubusercontent.com/MedMLX/.github/badges/flexray-mlx.svg)](https://github.com/MedMLX/.github/blob/badges/README.md)
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue)](https://github.com/MedMLX/flexray-mlx/blob/v0.3.2/LICENSE)
+[![License](https://img.shields.io/badge/License-Apache_2.0-555555)](https://github.com/MedMLX/flexray-mlx/blob/v0.3.2/LICENSE)
 [![Apple Silicon](https://img.shields.io/badge/Apple_Silicon-MLX-black?logo=apple)](https://github.com/ml-explore/mlx)
-[![Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97_Hugging_Face-weights-yellow)](https://huggingface.co/MedMLX/flexray-mlx)
+[![Hugging Face](https://img.shields.io/badge/Hugging_Face-weights-555555)](https://huggingface.co/MedMLX/flexray-mlx)
 [![MedMLX](https://img.shields.io/badge/MedMLX-runtime-A51C30)](https://github.com/MedMLX/medmlx)
+
+[Model guide](https://medmlx.org/models/flexray-mlx/) · [Weights](https://huggingface.co/MedMLX/flexray-mlx) · [Original model](https://github.com/VictorButoi/FleXray)
 
 <img src="https://raw.githubusercontent.com/MedMLX/flexray-mlx/main/docs/showcase.png" alt="Chest radiograph with lung, heart and individual rib segmentations" width="100%">
 
