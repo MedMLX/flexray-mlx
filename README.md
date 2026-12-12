@@ -107,6 +107,22 @@ flips, inversion, CLAHE or gamma, contrast, sharpness and Gaussian noise. Negati
 normalized pixels are clamped to zero before gamma so augmented views stay finite.
 The released weights were trained with percentile normalization; other schemes are not validated.
 
+### Several radiographs
+
+`load_model` loads the network on the first image and releases it when the
+context closes. Set `weights_path`, `ensemble` and `member_residency` once.
+With `ensemble=True` and `member_residency="one"`, each image loads the five
+members in turn to limit memory use.
+
+```python
+from flexray_mlx import load_model
+
+with load_model() as model:
+    for name in ("chest1", "chest2"):
+        result = model.run(image_path=f"{name}.png", output_dir=f"out/{name}")
+        print(result["outputs"]["mask"])
+```
+
 ### Python API
 
 ```python

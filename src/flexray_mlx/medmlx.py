@@ -42,6 +42,7 @@ MODEL = {
     "label": "FleXray",
     "task": "segmentation",
     "run": "flexray_mlx.medmlx:run",
+    "cohort": "flexray_mlx.medmlx:load_model",
     # Measured MLX peak for a 1929x2207 chest radiograph, single model; larger inputs need more.
     "peak_memory_gb": 1.2,
     "summary": (
@@ -991,6 +992,41 @@ def _load_models(bundles: Sequence[Path]) -> tuple[Forward, ...]:
 MEMBER_RESIDENCY = ("all", "one")
 
 
+@dataclass(slots=True)
+class _Resident:
+    """Keep the selected bundle and its networks across calls."""
+
+    root: Path | None = None
+    bundle: AdmittedBundle | None = None
+    revision: str | None = None
+    identity: tuple[tuple[int, ...], ...] = ()
+    models: tuple[Forward, ...] | None = None
+
+    def admit(self, root: Path, ensemble: bool) -> AdmittedBundle:
+        """Reject replacements of the selected weights, metadata or managed revision."""
+        bundle = self.bundle or admit_bundle(root, ensemble=ensemble)
+        files = (
+            root / "ensemble.json",
+            *(directory / name for directory in bundle.bundles for name in _BUNDLE_FILES),
+        )
+        records: list[tuple[int, ...]] = []
+        for path in files:
+            try:
+                stat = path.stat()
+            except OSError as error:
+                raise _missing(path) from error
+            records.append(
+                (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+            )
+        revision = weights_revision(root)
+        if self.bundle is None:
+            self.root, self.bundle = root, bundle
+            self.identity, self.revision = tuple(records), revision
+        elif self.identity != tuple(records) or self.revision != revision:
+            raise AssetNotReadyError("FleXray assets changed. Load the model again.")
+        return bundle
+
+
 def _execute[T](call: Callable[[], T]) -> T:
     """Run inference work, reporting ``ValueError``/``RuntimeError`` as ``ModelExecutionError``."""
     try:
@@ -1006,6 +1042,7 @@ def _predict(
     preprocessing: ImagePreprocessing,
     settings: TtaSettings,
     member_residency: str = "all",
+    resident: _Resident | None = None,
 ) -> FloatArray:
     """Run every member's MLX U-Net on every view; return ``61x256x256``.
 
@@ -1024,7 +1061,12 @@ def _predict(
     )
 
     if member_residency == "all" or len(bundles) == 1:
-        models = _load_models(bundles)
+        if resident is None or resident.models is None:
+            models = _load_models(bundles)
+            if resident is not None:
+                resident.models = models
+        else:
+            models = resident.models
         probabilities = _execute(
             lambda: tta_probabilities(
                 models,
@@ -1070,11 +1112,79 @@ def _input_errors() -> tuple[type[BaseException], ...]:
     return (*errors, InvalidDicomError)
 
 
-def _require_bool(name: str, value: object) -> bool:
-    """Require a boolean runner argument or raise an input error."""
-    if not isinstance(value, bool):
-        raise InvalidInputError(f"FleXray {name} must be true or false, got {value!r}")
-    return value
+def _check_options(ensemble: object, member_residency: object) -> None:
+    """Validate the options fixed for a single run or a whole cohort."""
+    if not isinstance(ensemble, bool):
+        raise InvalidInputError(f"FleXray ensemble must be true or false, got {ensemble!r}")
+    if member_residency not in MEMBER_RESIDENCY:
+        raise InvalidInputError(f"FleXray member_residency must be one of {MEMBER_RESIDENCY}")
+
+
+class FleXrayModel:
+    """Segment radiographs serially with one fixed set of weights until closed.
+
+    Weights are resolved after the first image decodes. An ensemble with
+    ``member_residency="one"`` reloads each member per image to bound memory.
+    """
+
+    def __init__(
+        self, *, weights_path: str | Path | None, ensemble: bool, member_residency: MemberResidency
+    ) -> None:
+        _check_options(ensemble, member_residency)
+        self._weights_path = weights_path
+        self._ensemble = ensemble
+        self._member_residency: MemberResidency = member_residency
+        self._resident: _Resident | None = _Resident()
+
+    def __enter__(self) -> FleXrayModel:
+        if self._resident is None:
+            raise RuntimeError("FleXray model is closed")
+        return self
+
+    def __exit__(self, *_exception: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Release the networks. Later calls to run raise RuntimeError."""
+        if self._resident is not None:
+            # A caller retaining a rejected case's traceback still holds the state.
+            self._resident.models = None
+            self._resident = None
+
+    def run(
+        self,
+        *,
+        image_path: str | Path,
+        output_dir: str | Path,
+        label_name: str = "lungs",
+        threshold: float = 0.5,
+        tta_samples: int = 1,
+        tta_seed: int | None = None,
+        normalization_scheme: NormalizationScheme | None = None,
+        overwrite: bool = False,
+    ) -> RunResult:
+        """Segment one image with the per-image settings and outputs of :func:`run`."""
+        if self._resident is None:
+            raise RuntimeError("FleXray model is closed")
+        return _run_case(
+            image_path=image_path, output_dir=output_dir, label_name=label_name,
+            threshold=threshold, tta_samples=tta_samples, tta_seed=tta_seed,
+            normalization_scheme=normalization_scheme, overwrite=overwrite,
+            weights_path=self._weights_path, ensemble=self._ensemble,
+            member_residency=self._member_residency, resident=self._resident,
+        )
+
+
+def load_model(
+    *,
+    weights_path: str | Path | None = None,
+    ensemble: bool = False,
+    member_residency: MemberResidency = "all",
+) -> FleXrayModel:
+    """Reuse FleXray across radiographs or a MedMLX cohort. Close after the last image."""
+    return FleXrayModel(
+        weights_path=weights_path, ensemble=ensemble, member_residency=member_residency
+    )
 
 
 def run(
@@ -1166,12 +1276,46 @@ def run(
             output file is written.
     """
 
+    return _run_case(
+        image_path=image_path, output_dir=output_dir, label_name=label_name,
+        threshold=threshold, tta_samples=tta_samples, tta_seed=tta_seed,
+        normalization_scheme=normalization_scheme, overwrite=overwrite,
+        weights_path=weights_path, ensemble=ensemble, member_residency=member_residency,
+    )
+
+
+def _path_ids(paths: Sequence[Path]) -> set[Path | tuple[int, int]]:
+    """Identify resolved paths and existing hard links afresh for each radiograph."""
+    identities: set[Path | tuple[int, int]] = set()
+    for path in paths:
+        identities.add(path.resolve())
+        if path.exists():
+            info = path.stat()
+            identities.add((info.st_dev, info.st_ino))
+    return identities
+
+
+def _run_case(
+    *,
+    image_path: str | Path,
+    output_dir: str | Path,
+    label_name: str,
+    threshold: float,
+    tta_samples: int,
+    tta_seed: int | None,
+    normalization_scheme: NormalizationScheme | None,
+    overwrite: bool,
+    weights_path: str | Path | None,
+    ensemble: bool,
+    member_residency: MemberResidency,
+    resident: _Resident | None = None,
+) -> RunResult:
+    """Check every case before loading weights, running inference or publishing files."""
     source_path = input_file("image_path", image_path).resolve()
     if not isinstance(cast(object, label_name), str):
         raise InvalidInputError(f"FleXray label_name must be a string, got {label_name!r}")
-    ensemble = _require_bool("ensemble", ensemble)
-    if cast(object, member_residency) not in MEMBER_RESIDENCY:
-        raise InvalidInputError(f"FleXray member_residency must be one of {MEMBER_RESIDENCY}")
+    if resident is None:
+        _check_options(ensemble, member_residency)
     if (
         isinstance(threshold, bool)
         or not isinstance(cast(object, threshold), int | float)
@@ -1202,19 +1346,20 @@ def run(
         raise InvalidInputError(f"Unreadable FleXray radiograph {source_path}: {error}") from error
 
     # Every argument the bundle does not define is checked; only now may weights download.
-    weights_root = model_folder("flexray", weights_path)
+    weights_root = (
+        resident.root if resident is not None and resident.root is not None
+        else model_folder("flexray", weights_path).absolute()
+    )
     model_assets = (
         weights_root / "ensemble.json",
         *(weights_root / "members" / member / name for member in MEMBERS for name in _BUNDLE_FILES),
     )
-    if any(
-        path.resolve() == asset.resolve()
-        or (path.exists() and asset.exists() and path.samefile(asset))
-        for path in destinations
-        for asset in model_assets
-    ):
+    if not _path_ids(destinations).isdisjoint(_path_ids(model_assets)):
         raise InvalidInputError("FleXray outputs must be separate from each model asset")
-    admitted = admit_bundle(weights_root, ensemble=ensemble)
+    admitted = (
+        admit_bundle(weights_root, ensemble=ensemble)
+        if resident is None else resident.admit(weights_root, ensemble)
+    )
     labels = admitted.labels
     if label_name not in labels:
         raise InvalidInputError(f"Unknown FleXray anatomy label: {label_name}")
@@ -1249,6 +1394,7 @@ def run(
         preprocessing=preprocessing,
         settings=settings,
         member_residency=member_residency,
+        resident=resident,
     )
     if probabilities.shape != (CHANNELS, *MODEL_GRID) or not np.isfinite(probabilities).all():
         raise ModelExecutionError("FleXray returned invalid full-channel probabilities")
@@ -1310,7 +1456,9 @@ def run(
             "metadata": artifact(kind="report", coordinate_space="not_applicable"),
         },
         "details": {
-            "weights_revision": weights_revision(weights_root),
+            "weights_revision": (
+                weights_revision(weights_root) if resident is None else resident.revision
+            ),
             "selected_label": label_name,
             "selected_channel": channel,
             "threshold": threshold,

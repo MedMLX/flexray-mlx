@@ -40,7 +40,7 @@ class FleXrayMlxModel:
     Convolution weights are stored upstream in PyTorch OIHW order and are
     transposed to OHWI when loaded. The public input and output stay NCHW.
     Tensor names and shapes are validated once at load. Each residual block is
-    then a pure function compiled by MLX and evaluated before the next block.
+    then a pure function compiled by MLX and submitted in network order.
 
     Attributes:
         weights: Every tensor in ``model.safetensors`` as float32, under its
@@ -113,21 +113,21 @@ class FleXrayMlxModel:
         self._blocks = {prefix: _compiled_block(self.weights, prefix) for prefix in prefixes}
 
     def _run_block(self, x: array, prefix: str) -> array:
-        """Evaluate one compiled block before building the next one.
-
-        Evaluating block by block lets MLX release each block's convolution
-        workspaces and intermediates before the next block allocates its own. The
-        arithmetic and operation order are those of the whole-graph evaluation.
-        """
+        """Overlap small single-image blocks while bounding convolution workspaces."""
         y = self._blocks[prefix](x)
-        mx.eval(y)
+        # Wait at the 4x4 bottleneck to release encoder workspaces before decoding.
+        # Larger maps and batches keep their per-block memory bounds.
+        if y.shape[0] == 1 and 8 <= y.shape[1] <= 32:
+            mx.async_eval(y)
+        else:
+            mx.eval(y)
         return y
 
     def forward_native(self, images: array) -> array:
         """Run the network on a float32 NCHW MLX batch; return NHWC logits.
 
-        Residual blocks are compiled and evaluated in order; only the final 1x1
-        output convolution is left lazy so callers can fuse their own epilogue.
+        Residual blocks run in order. The final 1x1 output convolution stays
+        lazy so callers can fuse their own epilogue.
 
         Args:
             images: ``(B, 1, 256, 256)`` float32 MLX array, prepared as for ``__call__``.

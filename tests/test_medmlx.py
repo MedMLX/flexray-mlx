@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import weakref
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import cast
@@ -31,11 +32,12 @@ from _runner_cases import (
     write_case,
     write_release_bundle,
 )
+from _tta_cases import SeededForward
 from medmlx_core.errors import AssetNotReadyError, InvalidInputError
 from medmlx_core.outputs import validate_outputs
 from PIL import Image
 
-from flexray_mlx import medmlx
+from flexray_mlx import load_model, medmlx
 from flexray_mlx._types import FloatArray, HostArray, RunResult
 from flexray_mlx.tta import Forward, predict_with_tta
 
@@ -331,3 +333,81 @@ def test_unusable_bundles_raise_asset_not_ready(tmp_path: Path, bundle: Path, da
         medmlx.run(
             image_path=write_case(tmp_path, "l8"), weights_path=bundle, output_dir=tmp_path / "out"
         )
+
+
+def test_loaded_model_keeps_weights_and_resets_case_settings(
+    tmp_path: Path, bundle: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A prior image and its overrides must not affect the next prediction."""
+    networks: list[weakref.ReferenceType[SeededForward]] = []
+
+    def load(bundles: Sequence[Path]) -> tuple[SeededForward, ...]:
+        members = tuple(SeededForward(7) for _ in bundles)
+        networks.extend(weakref.ref(member) for member in members)
+        return members
+
+    monkeypatch.setattr(medmlx, "_load_models", load)
+    image = write_case(tmp_path, "l8")
+    with load_model(weights_path=bundle) as model:
+        model.run(
+            image_path=write_case(tmp_path, "dicom_cr"), output_dir=tmp_path / "first",
+            label_name="heart", threshold=0.7, normalization_scheme="standardize",
+            tta_samples=2, tta_seed=0,
+        )
+        result = model.run(
+            image_path=image, output_dir=tmp_path / "next", tta_samples=2, tta_seed=7
+        )
+        assert len(networks) == 1 and networks[0]() is not None
+        with pytest.raises(InvalidInputError) as rejected:
+            model.run(image_path=image, output_dir=tmp_path / "next")
+    assert rejected.value.__traceback__ is not None
+    assert networks[0]() is None
+    with pytest.raises(RuntimeError, match="closed"):
+        model.run(image_path=image, output_dir=tmp_path / "closed")
+
+    fresh = medmlx.run(
+        image_path=image, weights_path=bundle, output_dir=tmp_path / "fresh",
+        tta_samples=2, tta_seed=7,
+    )
+    assert result["details"] == fresh["details"]
+    for key in ("preview", "mask", "probabilities", "metadata"):
+        assert Path(result["outputs"][key]).read_bytes() == Path(fresh["outputs"][key]).read_bytes()
+
+
+@pytest.mark.parametrize("asset", ["model.safetensors", "preprocessing.json"])
+def test_loaded_model_rechecks_files_before_overwrite(
+    tmp_path: Path, bundle: Path, stub_network: FloatArray, asset: str
+) -> None:
+    """Reject a changed checkpoint or configuration without overwriting the last result."""
+    image = write_case(tmp_path, "l8")
+    source = bundle / "members" / "flux0375" / asset
+    output = tmp_path / "out"
+    with load_model(weights_path=bundle) as model:
+        model.run(image_path=image, output_dir=output)
+        prior = (output / medmlx.MASK_NAME).read_bytes()
+        source.write_bytes(source.read_bytes() + b" ")
+        with pytest.raises(AssetNotReadyError):
+            model.run(image_path=image, output_dir=output, overwrite=True)
+        assert (output / medmlx.MASK_NAME).read_bytes() == prior
+
+
+@pytest.mark.parametrize("link", ["symlink", "hardlink", "dangling"])
+def test_loaded_model_rechecks_output_aliases_each_case(
+    tmp_path: Path, bundle: Path, stub_network: FloatArray, link: str
+) -> None:
+    """A new alias to a bundle file must prevent overwriting a previously safe output."""
+    image = write_case(tmp_path, "l8")
+    output = tmp_path / "out"
+    target = output / medmlx.MASK_NAME
+    member = "flux075" if link == "dangling" else "flux0375"
+    asset = bundle / "members" / member / "model.safetensors"
+    with load_model(weights_path=bundle) as model:
+        model.run(image_path=image, output_dir=output)
+        target.unlink()
+        if link == "hardlink":
+            target.hardlink_to(asset)
+        else:
+            target.symlink_to(asset)
+        with pytest.raises(InvalidInputError, match="model asset"):
+            model.run(image_path=image, output_dir=output, overwrite=True)
+        assert target.is_symlink() if link == "dangling" else target.samefile(asset)

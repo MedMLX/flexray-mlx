@@ -1,7 +1,7 @@
 """Radiograph anatomy segmentation with FleXray in native MLX.
 
-``run`` runs one radiograph end to end. Names load on first access, so
-importing the package (or the medmlx declaration) does not import MLX.
+``run`` segments one radiograph. ``load_model`` reuses the network across images.
+The package and MedMLX declaration import MLX only when inference needs it.
 """
 
 from __future__ import annotations
@@ -10,14 +10,19 @@ from importlib import import_module
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from flexray_mlx.medmlx import load_model as load_model
     from flexray_mlx.medmlx import run as run
     from flexray_mlx.mlx_model import FleXrayMlxModel as FleXrayMlxModel
 
-__all__ = ["FleXrayMlxModel", "run"]
+__all__ = ["FleXrayMlxModel", "load_model", "run"]
 
 __version__ = "0.3.2"
 
-_EXPORTS = {"FleXrayMlxModel": "flexray_mlx.mlx_model", "run": "flexray_mlx.medmlx"}
+_EXPORTS = {
+    "FleXrayMlxModel": "flexray_mlx.mlx_model",
+    "load_model": "flexray_mlx.medmlx",
+    "run": "flexray_mlx.medmlx",
+}
 
 
 def __getattr__(name: str) -> object:
