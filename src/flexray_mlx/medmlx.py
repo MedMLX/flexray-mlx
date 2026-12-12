@@ -738,8 +738,11 @@ def _percentile_minmax(
     view_shape = (batch_size,) + (1,) * (batch.ndim - 1)
     lower = bounds[0].reshape(view_shape)
     upper = bounds[1].reshape(view_shape)
-    clipped = np.minimum(np.maximum(batch, lower), upper)
-    return (clipped - lower) / np.maximum(upper - lower, np.float32(eps))
+    clipped = np.maximum(batch, lower)
+    np.minimum(clipped, upper, out=clipped)
+    clipped -= lower
+    clipped /= np.maximum(upper - lower, np.float32(eps))
+    return clipped
 
 
 def torch_quantile_linear(rows: FloatArray, fractions: FloatArray) -> FloatArray:
@@ -752,11 +755,16 @@ def torch_quantile_linear(rows: FloatArray, fractions: FloatArray) -> FloatArray
     [0, 1]. Returns ``(len(fractions), samples)``.
     """
 
-    ordered = np.sort(rows, axis=1)
-    ranks = fractions.astype(np.float32) * np.float32(ordered.shape[1] - 1)
+    ranks = fractions.astype(np.float32) * np.float32(rows.shape[1] - 1)
     below = ranks.astype(np.int64)
     weights = ranks - below.astype(np.float32)
     above = np.ceil(ranks).astype(np.int64)
+    # Partition only the requested ranks. A negative zero can tie a positive
+    # zero with different bits, so preserve the original sort order in that case.
+    if np.any(np.signbit(rows) & (rows == 0)):
+        ordered = np.sort(rows, axis=1)
+    else:
+        ordered = np.partition(rows, np.concatenate((below, above)), axis=1)
     start = ordered[:, below]
     end = ordered[:, above]
     weight = np.broadcast_to(weights, start.shape)
@@ -819,19 +827,24 @@ def fma32(
     TwoSum error term decides the direction, so the result equals a hardware FMA.
     """
 
-    product = np.asarray(a, dtype=np.float32).astype(np.float64) * np.asarray(
-        b, dtype=np.float32
-    ).astype(np.float64)
-    addend = np.asarray(c, dtype=np.float32).astype(np.float64)
-    total = product + addend
-    virtual = total - product
-    error = (product - (total - virtual)) + (addend - virtual)
-    bits = np.asarray(total, dtype=np.float64).view(np.uint64)
-    midpoint = (bits & np.uint64(0x1FFFFFFF)) == np.uint64(0x10000000)
-    nudged = np.where(
-        midpoint & (error != 0.0), np.nextafter(total, np.copysign(np.inf, error)), total
+    product = np.multiply(
+        np.asarray(a, dtype=np.float32), np.asarray(b, dtype=np.float32), dtype=np.float64
     )
-    return np.asarray(nudged).astype(np.float32)
+    addend = np.asarray(c, dtype=np.float32)
+    total = np.asarray(product + addend, dtype=np.float64)
+    bits = total.view(np.uint64)
+    midpoint = (bits & np.uint64(0x1FFFFFFF)) == np.uint64(0x10000000)
+    # Only midpoint sums can double-round. Correct just those values with TwoSum.
+    if np.any(midpoint):
+        partial = total[midpoint]
+        left = np.broadcast_to(product, total.shape)[midpoint]
+        right = np.broadcast_to(addend, total.shape)[midpoint]
+        virtual = partial - left
+        error = (left - (partial - virtual)) + (right - virtual)
+        total[midpoint] = np.where(
+            error != 0.0, np.nextafter(partial, np.copysign(np.inf, error)), partial
+        )
+    return np.asarray(total, dtype=np.float32)
 
 
 _R_LN2 = np.float32(1.442695040888963407359924681001892137426645954152985934135449406931)

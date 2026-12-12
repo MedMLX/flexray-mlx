@@ -231,6 +231,19 @@ def test_release_preprocessing_and_content_boxes_match_upstream(
         assert np.array_equal(np.array(boxes), reference[f"content_box/{variant}"]), variant
 
 
+def test_fma32_resolves_broadcast_midpoints_without_double_rounding() -> None:
+    """1.5 times the successor of 1 lies halfway between two float32 neighbors."""
+    one, base = np.float32(1), np.float32(1.5)
+    toward = np.float32(2)
+    factors = np.array([[np.nextafter(one, toward)], [one]], dtype=np.float32)
+    # Each perturbation disappears from the float64 sum but decides the float32 rounding.
+    addends = np.array([-(2.0**-60), 2.0**-60], dtype=np.float32)
+    lower = np.nextafter(base, toward)
+    upper = np.nextafter(lower, toward)
+    expected = np.array([[lower, upper], [base, base]], dtype=np.float32)
+    np.testing.assert_array_equal(medmlx.fma32(base, factors, addends), expected)
+
+
 @pytest.mark.parametrize("index", range(len(PERCENTILE_PAIRS)))
 def test_percentile_normalization_matches_torch_quantile(
     reference: dict[str, HostArray], index: int
