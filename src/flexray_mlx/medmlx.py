@@ -42,6 +42,7 @@ MODEL = {
     "label": "FleXray",
     "task": "segmentation",
     "run": "flexray_mlx.medmlx:run",
+    "input_requirements": [{"images": {"image_path": {"modality": "X-ray"}}}],
     "cohort": "flexray_mlx.medmlx:load_model",
     # Measured MLX peak for a 1929x2207 chest radiograph, single model; larger inputs need more.
     "peak_memory_gb": 1.2,
