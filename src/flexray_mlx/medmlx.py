@@ -49,6 +49,10 @@ MODEL = {
         "Anatomy segmentation of one 2D radiograph: 61 independent sigmoid "
         "channels, one selected mask restored to the source pixel grid."
     ),
+    "example_arguments": {
+        "image_path": "chest_xray.png",
+        "output_dir": "flexray_out",
+    },
 }
 
 MEMBERS = ("flux0375", "flux000", "flux025", "flux050", "flux075")
@@ -73,10 +77,9 @@ _BUNDLE_FILES = (
     "preprocessing.json",
 )
 _WEIGHTS_HINT = (
-    "Omit weights_path to download MedMLX/flexray-mlx (the flux0375 flagship), or pass a "
+    "Omit weights_path to download MedMLX/flexray-mlx (all five members), or pass a "
     "FleXray snapshot directory holding ensemble.json and members/<name>/{config.yml,"
-    "model.safetensors,label_schema.json,preprocessing.json}. The five-member ensemble is "
-    "huggingface.co/VictorButoi/flexray at revision 6b63ddf09cfdff99aea494e3738cf243a4e22cdb."
+    "model.safetensors,label_schema.json,preprocessing.json}."
 )
 
 DEFAULT_IMAGE_SIZE = (256, 256)
@@ -286,8 +289,11 @@ def display_image(path: Path) -> Image.Image:
     """Return the source radiograph as an 8-bit grayscale image on its own pixel grid.
 
     This is the image the exported mask overlays; it is not the model input.
-    Integer files of 16 bits or fewer are scaled by their dtype range, wider
-    integers and floats outside [0, 1] by min-max. DICOM is min-max scaled on load.
+    8-bit files and signed integers of 16 bits or fewer are scaled by their dtype
+    range. A 16-bit unsigned image is divided by 2^k - 1 for the smallest k in
+    8, 10, 12, 14 or 16 that holds its maximum, with no minimum subtraction. Wider
+    integers, and floats outside [0, 1], are scaled by min-max. DICOM is min-max
+    scaled on load.
 
     Raises:
         InvalidInputError: The image is not 2D after grayscale conversion.
@@ -298,7 +304,13 @@ def display_image(path: Path) -> Image.Image:
 
 def _display_image_from_array(array: RealArray) -> Image.Image:
     """Render one decoded 2D grayscale radiograph as an 8-bit display image."""
-    values = _scale_numpy_integer_range(array, source_dtype=array.dtype)
+    if array.dtype.kind == "u" and array.dtype.itemsize == 2:
+        # Divide by the full range of the smallest standard bit depth holding the data.
+        peak = int(array.max())
+        depth = next(bits for bits in (8, 10, 12, 14, 16) if peak <= 2**bits - 1)
+        values = array.astype(np.float32) / float(2**depth - 1)
+    else:
+        values = _scale_numpy_integer_range(array, source_dtype=array.dtype)
     if values.ndim != 2:
         raise InvalidInputError("FleXray requires a 2D radiograph")
     values = _check_pixel_values(values[None, None])[0, 0]
@@ -1215,21 +1227,19 @@ def run(
             or a single-frame 2D DICOM file. DICOM detection uses ``.dcm`` or
             ``.dicom`` (case-insensitive), or ``DICM`` at byte offset 128 for a
             file without a suffix.
-        weights_path: Optional model folder. Omit to download ``MedMLX/flexray-mlx``.
-            The flagship snapshot at revision
-            ``722d8341570e8b9e1196cf50e57892da84974fcc``, containing
-            ``ensemble.json`` and the ``members/flux0375/`` bundle
-            (``config.yml``, ``model.safetensors``, ``label_schema.json``,
-            ``preprocessing.json``).
+        weights_path: Optional model folder. Omit to download ``MedMLX/flexray-mlx``
+            at the revision pinned by ``medmlx-core``, which holds ``ensemble.json``
+            and a ``members/<name>/`` bundle (``config.yml``, ``model.safetensors``,
+            ``label_schema.json``, ``preprocessing.json``) for each of the five
+            members.
         output_dir: Directory for the outputs; created if missing.
         label_name: Structure to threshold into the mask, e.g. ``lungs``,
             ``heart``, ``rib_5`` or ``background`` (any name in the label schema).
         ensemble: Average the probabilities of all five released members
             instead of running only the ``flux0375`` flagship (default False).
             Requires all five member bundles: ``flux0375``, ``flux000``,
-            ``flux025``, ``flux050``, ``flux075``. The published MedMLX snapshot
-            contains only the flagship; use the full ``VictorButoi/flexray``
-            snapshot at ``6b63ddf09cfdff99aea494e3738cf243a4e22cdb`` for an ensemble.
+            ``flux025``, ``flux050``, ``flux075``, all present in the default
+            download.
         threshold: Probability cutoff in [0, 1] for the selected structure; pixels
             at or above it are foreground.
         tta_samples: Non-negative integer total passes per member; 0 or 1 means

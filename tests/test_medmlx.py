@@ -25,6 +25,7 @@ from _runner_cases import (
     PREPROCESSING_VARIANTS,
     RELEASE_PREPROCESSING,
     RESTORE_CASES,
+    radiograph,
     seeded_member_logits,
     seeded_percentile_batch,
     seeded_probabilities,
@@ -217,6 +218,17 @@ def test_display_and_preprocessing_match_upstream(
         actual = medmlx.ImagePreprocessing.from_metadata(metadata).prepare(path)
         assert actual.dtype == expected.dtype == np.float32, variant
         assert np.array_equal(actual, expected), variant
+
+
+def test_preview_of_12_bit_radiograph_in_uint16_spans_display_range(tmp_path: Path) -> None:
+    """A 12-bit radiograph stored as uint16 is previewed by its data range."""
+    image = radiograph(256, 256)
+    pixels = np.rint(image / image.max() * 4095).astype(np.uint16)
+    path = tmp_path / "xray12.png"
+    Image.fromarray(pixels).save(path)
+    display = np.asarray(medmlx.display_image(path))
+    assert display.dtype == np.uint8
+    assert display.max() == 255 and display.mean() > 64
 
 
 def test_release_preprocessing_and_content_boxes_match_upstream(

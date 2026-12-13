@@ -2,19 +2,21 @@
 
 # FleXray
 
-Segment anatomical structures in radiographs with FleXray and native MLX.
+Segment anatomical structures in radiographs.
 
-[![PyPI](https://img.shields.io/pypi/v/flexray-mlx?color=555555)](https://pypi.org/project/flexray-mlx/)
-[![Python](https://img.shields.io/pypi/pyversions/flexray-mlx?color=555555)](https://pypi.org/project/flexray-mlx/)
+[![PyPI](https://img.shields.io/pypi/v/flexray-mlx)](https://pypi.org/project/flexray-mlx/)
+[![Python](https://img.shields.io/pypi/pyversions/flexray-mlx)](https://pypi.org/project/flexray-mlx/)
 [![Downloads](https://raw.githubusercontent.com/MedMLX/.github/badges/flexray-mlx.svg)](https://github.com/MedMLX/.github/blob/badges/README.md)
-[![License](https://img.shields.io/badge/License-Apache_2.0-555555)](https://github.com/MedMLX/flexray-mlx/blob/v0.3.2/LICENSE)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue)](https://github.com/MedMLX/flexray-mlx/blob/v0.3.2/LICENSE)
 [![Apple Silicon](https://img.shields.io/badge/Apple_Silicon-MLX-black?logo=apple)](https://github.com/ml-explore/mlx)
-[![Hugging Face](https://img.shields.io/badge/Hugging_Face-weights-555555)](https://huggingface.co/MedMLX/flexray-mlx)
-[![MedMLX](https://img.shields.io/badge/MedMLX-runtime-A51C30)](https://github.com/MedMLX/medmlx)
+[![Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97_Hugging_Face-weights-yellow)](https://huggingface.co/MedMLX/flexray-mlx)
+[![MedMLX](https://img.shields.io/badge/MedMLX-A51C30)](https://github.com/MedMLX/medmlx)
+
+<a href="https://medmlx.org/models/flexray-mlx/"><img src="https://raw.githubusercontent.com/MedMLX/flexray-mlx/main/docs/showcase.png" alt="Chest radiograph with lung, heart and individual rib segmentations" width="100%"></a>
+
+<sub>Lung, heart and rib masks on Mikael Häggström’s [chest radiograph](https://commons.wikimedia.org/wiki/File:Normal_posteroanterior_%28PA%29_chest_radiograph_%28X-ray%29.jpg), CC0.</sub>
 
 [Model guide](https://medmlx.org/models/flexray-mlx/) · [Weights](https://huggingface.co/MedMLX/flexray-mlx) · [Original model](https://github.com/VictorButoi/FleXray)
-
-<img src="https://raw.githubusercontent.com/MedMLX/flexray-mlx/main/docs/showcase.png" alt="Chest radiograph with lung, heart and individual rib segmentations" width="100%">
 
 </div>
 
@@ -47,11 +49,14 @@ Use `label_name` to select a structure.
 
 | `ensemble` | Weights |
 | :--- | :--- |
-| `False` (default) | The flagship `flux0375`. It downloads from `MedMLX/flexray-mlx` on first use; `medmlx setup flexray` downloads it ahead of time |
-| `True` | All five members, in an explicit `weights_path` folder |
+| `False` (default) | Runs the flagship `flux0375` |
+| `True` | Averages all five members |
 
-A local folder holds `ensemble.json` and
-`members/flux0375/{config.yml,label_schema.json,model.safetensors,preprocessing.json}`.
+Both modes use one download from `MedMLX/flexray-mlx` on first use, which holds all five
+members; `medmlx setup flexray` downloads it ahead of time. A local `weights_path` folder
+holds `ensemble.json` and
+`members/<member>/{config.yml,label_schema.json,model.safetensors,preprocessing.json}` for
+each member that runs.
 
 ### Inputs and outputs
 
@@ -71,9 +76,6 @@ A local folder holds `ensemble.json` and
 
 - **DICOM:** files end in `.dcm` or `.dicom` (any case), or have no suffix and `DICM`
   at byte 128; other suffixes, such as `.ima`, are read as raster images.
-  Accepting a file does not mean the model suits its modality.
-- **Output paths** must differ from each other, the input and the bundle files,
-  including links, even with `overwrite`.
 
 | Output | File | Content |
 | --- | --- | --- |
@@ -96,16 +98,19 @@ A local folder holds `ensemble.json` and
 | `InvalidInputError` | Inputs are invalid or outputs already exist |
 | `ModelExecutionError` | Probabilities are non-finite; raised before anything is written |
 
-**Ensemble members.** The [published bundle](https://huggingface.co/MedMLX/flexray-mlx/tree/722d8341570e8b9e1196cf50e57892da84974fcc)
-holds only `flux0375`; its `ensemble.json` still lists all five members in order
-(`flux0375`, `flux000`, `flux025`, `flux050`, `flux075`). For `ensemble=True`, use the
-[upstream snapshot](https://huggingface.co/VictorButoi/flexray/tree/6b63ddf09cfdff99aea494e3738cf243a4e22cdb)
-with all five member folders.
+**Ensemble members.** The [pinned bundle](https://huggingface.co/MedMLX/flexray-mlx/tree/0d3ce0d9055b7fcb245a16b66d0acb8c4f6fa4ae)
+holds `flux0375`, `flux000`, `flux025`, `flux050` and `flux075`, in the order its `ensemble.json` lists.
 
 **Augmentation and normalization.** Augmented views follow FleXray's `tta_v3` chain:
 flips, inversion, CLAHE or gamma, contrast, sharpness and Gaussian noise. Negative
 normalized pixels are clamped to zero before gamma so augmented views stay finite.
-The released weights were trained with percentile normalization; other schemes are not validated.
+
+### Limits
+
+- **Modality:** Accepting a file does not mean the model suits its modality.
+- **Normalization:** The released weights were trained with percentile normalization; other schemes are not validated.
+- **Output paths** must differ from each other, the input and the bundle files,
+  including links, even with `overwrite`.
 
 ### Several radiographs
 
