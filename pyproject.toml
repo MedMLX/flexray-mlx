@@ -73,6 +73,9 @@ testpaths = ["tests"]
 addopts = "--strict-config --strict-markers"
 markers = ["mlx: requires native MLX execution (Metal on Apple Silicon)"]
 
+[tool.uv.sources]
+medmlx-core = { git = "https://github.com/MedMLX/medmlx.git", rev = "6e4fb5a563032284780dd5b8d91f5c5cef5c4904", subdirectory = "packages/core" }
+
 [tool.uv]
 constraint-dependencies = ["filelock>=4.3.0"]
 environments = ["sys_platform == 'darwin' and platform_machine == 'arm64'"]

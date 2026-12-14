@@ -13,8 +13,10 @@ import json
 import math
 import warnings
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from functools import partial
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Literal, SupportsFloat, SupportsIndex, SupportsInt, cast
@@ -1399,14 +1401,21 @@ def _run_case(
         prepared = _prepare_grayscale_array(preprocessing, grayscale, source_dtype=grayscale.dtype)
     except _input_errors() as error:
         raise InvalidInputError(f"Unreadable FleXray radiograph {source_path}: {error}") from error
-    probabilities = _predict(
-        admitted.bundles,
-        prepared,
-        preprocessing=preprocessing,
-        settings=settings,
-        member_residency=member_residency,
-        resident=resident,
-    )
+    del grayscale
+    # The source preview is independent of the network. Encode it while Metal
+    # runs, then publish the same PNG with the other three files as one unit.
+    preview = BytesIO()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        encoded = pool.submit(source.save, preview, format="PNG")
+        probabilities = _predict(
+            admitted.bundles,
+            prepared,
+            preprocessing=preprocessing,
+            settings=settings,
+            member_residency=member_residency,
+            resident=resident,
+        )
+        encoded.result()
     if probabilities.shape != (CHANNELS, *MODEL_GRID) or not np.isfinite(probabilities).all():
         raise ModelExecutionError("FleXray returned invalid full-channel probabilities")
     channel = labels.index(label_name)
@@ -1441,7 +1450,7 @@ def _run_case(
     }
     # Writers get private staging paths, away from predictable top-level symlinks.
     publish({
-        targets["preview"]: source.save,
+        targets["preview"]: lambda path: path.write_bytes(preview.getbuffer()),
         targets["mask"]: mask.save,
         targets["probabilities"]: lambda path: np.save(path, probabilities, allow_pickle=False),
         targets["metadata"]: lambda path: path.write_text(
