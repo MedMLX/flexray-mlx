@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Protocol, cast
 
 import numpy as np
 
+from flexray_mlx._numerics import fma32, multilabel_probabilities
 from flexray_mlx._random import TorchRandom
 from flexray_mlx._types import BoolArray, FloatArray, IntArray
 
@@ -100,9 +101,6 @@ def predict_with_tta(
         ValueError: Invalid ``tta_samples``/``seed``, no forward callable, or
             ``images`` that is not float32 ``(B, C, H, W)`` with 1 or 3 channels.
     """
-
-    # Deferred: flexray_mlx.medmlx imports this module at load time.
-    from flexray_mlx.medmlx import multilabel_probabilities
 
     settings, forwards = _admit(forward_fn, images, tta_samples, seed)
     if settings.resolved_samples == 1 and len(forwards) == 1:
@@ -194,9 +192,6 @@ def view_probabilities(forward: Forward, view: FloatArray, flipped: BoolArray | 
         probabilities = torch_cpu_sigmoid(logits, mx.array(flags), mx=mx)
         mx.eval(probabilities)
         return np.array(probabilities, dtype=np.float32)
-    # Deferred: flexray_mlx.medmlx imports this module at load time.
-    from flexray_mlx.medmlx import multilabel_probabilities
-
     logits = forward(view)
     if flipped is not None:
         logits = np.where(flipped[:, None, None, None], logits[..., ::-1], logits)
@@ -272,8 +267,6 @@ def adjust_sharpness(image: FloatArray, factor: float) -> FloatArray:
 
     if min(image.shape[-2:]) <= 2:
         return image
-    # Deferred: flexray_mlx.medmlx imports this module at load time.
-    from flexray_mlx.medmlx import fma32
 
     height, width = image.shape[-2:]
     blurred = image.copy()

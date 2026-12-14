@@ -13,6 +13,7 @@ import math
 
 import numpy as np
 
+from flexray_mlx._numerics import fma32
 from flexray_mlx._types import FloatArray, UIntArray
 
 
@@ -40,9 +41,6 @@ class TorchRandom:
 
     def uniform(self, low: float = 0.0, high: float = 1.0) -> float:
         """Draw one float32 uniform between ``low`` and ``high``, like Torch's ``uniform_``."""
-        # Deferred: flexray_mlx.medmlx imports this module (via tta) at load time.
-        from flexray_mlx.medmlx import fma32
-
         lower, upper = np.float32(low), np.float32(high)
         return float(fma32(self._units(1)[0], upper - lower, lower))
 
