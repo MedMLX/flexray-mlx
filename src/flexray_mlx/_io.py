@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
-from medmlx_core.errors import InvalidInputError, MissingDependencyError
+import pydicom
+from medmlx_core.errors import InvalidInputError
 from numpy.typing import NDArray
 from PIL import Image, ImageOps
 
@@ -20,18 +21,6 @@ if TYPE_CHECKING:
 DICOM_SUFFIXES = frozenset({".dcm", ".dicom"})
 _DICOM_PREAMBLE_LENGTH = 128
 _DICOM_MAGIC = b"DICM"
-
-
-def _pydicom() -> DicomRuntime:
-    """Import the DICOM reader or raise an actionable dependency error."""
-    try:
-        import pydicom
-    except ImportError as error:
-        raise MissingDependencyError(
-            "Reading DICOM radiographs requires pydicom",
-            hint="Install pydicom (a flexray-mlx dependency) in this environment.",
-        ) from error
-    return cast("DicomRuntime", pydicom)
 
 
 def is_dicom_path(path: str | Path) -> bool:
@@ -98,7 +87,7 @@ def load_dicom_grayscale(path: str | Path) -> FloatArray:
         ValueError: The file has no pixel data or is not a single-frame 2D image.
     """
 
-    dataset = _pydicom().dcmread(str(path))
+    dataset = cast("DicomRuntime", pydicom).dcmread(str(path))
     if "PixelData" not in dataset:
         raise ValueError(f"DICOM file has no pixel data: {path}.")
     if int(getattr(dataset, "NumberOfFrames", 1) or 1) > 1:

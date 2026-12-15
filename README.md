@@ -114,7 +114,7 @@ normalized pixels are clamped to zero before gamma so augmented views stay finit
 
 ### Several radiographs
 
-In the [development version](https://github.com/MedMLX/flexray-mlx/tree/dev), `load_model` loads the network on the first image and releases it when the context closes. Set `weights_path`, `ensemble` and `member_residency` once.
+`load_model` loads the network on the first image and releases it when the context closes. Set `weights_path`, `ensemble` and `member_residency` once.
 With `ensemble=True` and `member_residency="one"`, each image loads the five
 members in turn to limit memory use.
 

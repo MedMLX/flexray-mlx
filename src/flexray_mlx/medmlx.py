@@ -454,7 +454,7 @@ def run(
             each other, or existing outputs without ``overwrite``.
         AssetNotReadyError: Missing or unreadable assets, an incompatible bundle
             layout or network, or inconsistent member metadata.
-        MissingDependencyError: MLX or pydicom is unavailable.
+        MissingDependencyError: MLX is unavailable.
         ModelExecutionError: Inference failed, or the network returned
             non-finite or wrongly shaped probabilities. Raised before any
             output file is written.
