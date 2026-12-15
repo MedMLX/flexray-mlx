@@ -7,7 +7,7 @@ Segment anatomical structures in radiographs.
 [![PyPI](https://img.shields.io/pypi/v/flexray-mlx)](https://pypi.org/project/flexray-mlx/)
 [![Python](https://img.shields.io/pypi/pyversions/flexray-mlx)](https://pypi.org/project/flexray-mlx/)
 [![Downloads](https://raw.githubusercontent.com/MedMLX/.github/badges/flexray-mlx.svg)](https://github.com/MedMLX/.github/blob/badges/README.md)
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue)](https://github.com/MedMLX/flexray-mlx/blob/v0.3.2/LICENSE)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue)](https://github.com/MedMLX/flexray-mlx/blob/v0.4.0/LICENSE)
 [![Apple Silicon](https://img.shields.io/badge/Apple_Silicon-MLX-black?logo=apple)](https://github.com/ml-explore/mlx)
 [![Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97_Hugging_Face-weights-yellow)](https://huggingface.co/MedMLX/flexray-mlx)
 [![MedMLX](https://img.shields.io/badge/MedMLX-A51C30)](https://github.com/MedMLX/medmlx)
@@ -33,7 +33,7 @@ Segment anatomical structures in radiographs.
 ```bash
 uv venv --python 3.13
 source .venv/bin/activate
-uv pip install "flexray-mlx>=0.3.2"
+uv pip install "flexray-mlx>=0.4.0"
 ```
 
 ## Run
@@ -168,4 +168,4 @@ For Codex, use `codex mcp add medmlx -- "$MEDMLX" serve --root "$HOME/medmlx-wor
 
 ## License
 
-[Apache-2.0](https://github.com/MedMLX/flexray-mlx/blob/v0.3.2/LICENSE). See [third-party notices](https://github.com/MedMLX/flexray-mlx/blob/v0.3.2/THIRD_PARTY_NOTICES.md). Model weights retain their publisher terms. FleXray weights are noncommercial (CC-BY-NC-4.0).
+[Apache-2.0](https://github.com/MedMLX/flexray-mlx/blob/v0.4.0/LICENSE). See [third-party notices](https://github.com/MedMLX/flexray-mlx/blob/v0.4.0/THIRD_PARTY_NOTICES.md). Model weights retain their publisher terms. FleXray weights are noncommercial (CC-BY-NC-4.0).
