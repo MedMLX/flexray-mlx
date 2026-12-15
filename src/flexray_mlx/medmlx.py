@@ -20,6 +20,7 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Literal, SupportsFloat, SupportsIndex, SupportsInt, cast
 
 import numpy as np
+from medmlx_core.declarations import ModelDeclaration
 from medmlx_core.errors import (
     AssetNotReadyError,
     InvalidInputError,
@@ -37,7 +38,7 @@ from flexray_mlx.tta import Forward, TtaSettings
 if TYPE_CHECKING:
     from flexray_mlx._types import DicomRuntime, EnsembleManifest, Normalization
 
-MODEL = {
+MODEL: ModelDeclaration = {
     "id": "flexray",
     "label": "FleXray",
     "task": "segmentation",
