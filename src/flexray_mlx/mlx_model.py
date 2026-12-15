@@ -21,13 +21,12 @@ from medmlx_core.weights import load_tensors
 from flexray_mlx._types import FloatArray
 
 if TYPE_CHECKING:
-    from medmlx_core.typing import MlxRuntime
     from mlx.core import array
 
     from flexray_mlx._types import NeuralRuntime
 
 # Namespaces stay lazy until this native implementation is admitted.
-mx = cast("MlxRuntime", import_mlx())
+mx = import_mlx()
 nn = cast("NeuralRuntime", import_module("mlx.nn"))
 
 _FILTERS = (64, 128, 256, 512, 512, 720, 1024)
