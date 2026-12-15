@@ -423,3 +423,98 @@ def test_loaded_model_rechecks_output_aliases_each_case(
         with pytest.raises(InvalidInputError, match="model asset"):
             model.run(image_path=image, output_dir=output, overwrite=True)
         assert target.is_symlink() if link == "dangling" else target.samefile(asset)
+
+
+def test_run_imports_mlx_before_downloading_weights(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Missing MLX must abort before downloading weights."""
+    from medmlx_core.errors import MissingDependencyError
+
+    def fail_mlx() -> object:
+        raise MissingDependencyError("mlx unavailable")
+
+    def forbid_download(*_args: object, **_kwargs: object) -> Path:
+        pytest.fail("weights were requested before MLX admission")
+
+    monkeypatch.setattr(medmlx, "import_mlx", fail_mlx)
+    monkeypatch.setattr(medmlx, "model_folder", forbid_download)
+    with pytest.raises(MissingDependencyError, match="mlx unavailable"):
+        medmlx.run(image_path=write_case(tmp_path, "l8"), output_dir=tmp_path / "out")
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        (np.array([[0.0, 10.0], [np.nan, 5.0]], dtype=np.float32), [[0.0, 1.0], [0.0, 0.5]]),
+        (np.array([[-10.0, 10.0], [np.inf, -np.inf]], dtype=np.float32), [[0.0, 1.0], [0.5, 0.5]]),
+        (
+            np.array([[np.nan, np.inf], [-np.inf, np.nan]], dtype=np.float32),
+            [[0.0, 0.0], [0.0, 0.0]],
+        ),
+    ],
+)
+def test_scale_to_unit_range_handles_non_finite_pixels(
+    values: FloatArray, expected: list[list[float]]
+) -> None:
+    """Non-finite pixels warn once and become zeros before range scaling."""
+    with pytest.warns(RuntimeWarning, match="non-finite"):
+        scaled = medmlx.scale_to_unit_range(values)
+    assert scaled.dtype == np.float32
+    assert np.isfinite(scaled).all()
+    np.testing.assert_allclose(scaled, np.asarray(expected, dtype=np.float32), atol=1e-6)
+
+
+def test_dicom_rejects_non_dicom_and_treats_zero_slopes_identically(
+    tmp_path: Path,
+) -> None:
+    """Reject corrupt .dcm bytes instead of forcing them, and normalize zero slope forms."""
+    from pydicom.dataset import Dataset, FileMetaDataset
+    from pydicom.uid import ExplicitVRLittleEndian
+
+    bogus = tmp_path / "bogus.dcm"
+    bogus.write_bytes(b"definitely not a dicom file")
+    with pytest.raises(InvalidInputError):
+        medmlx.run(image_path=bogus, output_dir=tmp_path / "out")
+
+    def write_slope(path: Path, slope: str | float) -> Path:
+        meta = FileMetaDataset()
+        meta.add_new(0x00020002, "UI", "1.2.840.10008.5.1.4.1.1.1.1")
+        meta.add_new(0x00020003, "UI", "1.2.826.0.1.3680043.8.498.17")
+        meta.TransferSyntaxUID = ExplicitVRLittleEndian
+        dataset = Dataset()
+        dataset.file_meta = meta
+        dataset.SOPClassUID = meta.MediaStorageSOPClassUID
+        dataset.SOPInstanceUID = meta.MediaStorageSOPInstanceUID
+        dataset.Modality = "CR"
+        pixels = np.array([[10, 20], [30, 50]], dtype=np.uint16)
+        dataset.Rows, dataset.Columns = pixels.shape
+        dataset.SamplesPerPixel = 1
+        dataset.PhotometricInterpretation = "MONOCHROME2"
+        dataset.BitsAllocated = 16
+        dataset.BitsStored = 12
+        dataset.HighBit = 11
+        dataset.PixelRepresentation = 0
+        dataset.RescaleSlope = slope
+        dataset.RescaleIntercept = "0"
+        dataset.PixelData = pixels.tobytes()
+        dataset.save_as(path, enforce_file_format=True)
+        return path
+
+    zero_num = medmlx.load_dicom_grayscale(write_slope(tmp_path / "num.dcm", 0.0))
+    zero_str = medmlx.load_dicom_grayscale(write_slope(tmp_path / "str.dcm", "0"))
+    np.testing.assert_array_equal(zero_num, zero_str)
+
+
+def test_run_maps_decompression_bomb_to_invalid_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Image.DecompressionBombError during decode must raise InvalidInputError."""
+    from PIL import Image
+
+    def raise_bomb(_path: object) -> object:
+        raise Image.DecompressionBombError("image exceeds pixel limit")
+
+    monkeypatch.setattr("flexray_mlx._io._load_image_file", raise_bomb)
+    with pytest.raises(InvalidInputError, match="pixel limit"):
+        medmlx.run(image_path=write_case(tmp_path, "l8"), output_dir=tmp_path / "out")

@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+import math
 import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
 from medmlx_core.errors import InvalidInputError, MissingDependencyError
+from numpy.typing import NDArray
 from PIL import Image, ImageOps
 
 from flexray_mlx._types import FloatArray, IntArray, RealArray
 
 if TYPE_CHECKING:
-    from flexray_mlx._types import DicomRuntime
+    from flexray_mlx._types import DicomDataset, DicomRuntime
 
 DICOM_SUFFIXES = frozenset({".dcm", ".dicom"})
 _DICOM_PREAMBLE_LENGTH = 128
@@ -48,20 +50,55 @@ def is_dicom_path(path: str | Path) -> bool:
         return False
 
 
+def _dicom_float(
+    dataset: DicomDataset, tag: str, *, default: float, path: str | Path, reject_zero: bool = False
+) -> float:
+    """Read an optional numeric DICOM rescale attribute consistently."""
+    raw: object = getattr(dataset, tag, None)
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return default
+    if isinstance(raw, bool) or not isinstance(raw, int | float | str):
+        raise ValueError(f"Invalid DICOM {tag} in {path}: {raw!r}.")
+    try:
+        value = float(raw)
+    except ValueError as error:
+        raise ValueError(f"Invalid DICOM {tag} in {path}: {raw!r}.") from error
+    if not math.isfinite(value):
+        raise ValueError(f"Non-finite DICOM {tag} in {path}: {raw!r}.")
+    if reject_zero and value == 0.0:
+        return default
+    return value
+
+
+def _replace_non_finite(values: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Warn once and replace non-finite float64 pixels with zero."""
+    finite = np.isfinite(values)
+    if bool(finite.all()):
+        return values
+    warnings.warn(
+        f"Image contains {int((~finite).sum())} non-finite pixel values; "
+        "they were replaced with 0.",
+        RuntimeWarning,
+        stacklevel=2,
+    )
+    return np.nan_to_num(values, nan=0.0, posinf=0.0, neginf=0.0)
+
+
 def load_dicom_grayscale(path: str | Path) -> FloatArray:
     """Read one single-frame DICOM into a 2D float32 image min-max scaled to [0, 1].
 
     Pixels are rescaled with ``RescaleSlope``/``RescaleIntercept`` when present
-    (a false-valued slope is treated as 1), RGB(A) is reduced to luma, and
-    MONOCHROME1 is inverted. No VOI LUT or windowing is applied, so the full
-    stored intensity range maps to [0, 1]. Declared multiple frames are rejected;
-    without a frame count a 3D array with last dimension 3 or 4 is treated as color.
+    (a missing, empty, or zero slope is treated as 1), RGB(A) is reduced to
+    luma, and MONOCHROME1 is inverted. No VOI LUT or windowing is applied, so
+    the full stored intensity range maps to [0, 1]. Declared multiple frames are
+    rejected; without a frame count a 3D array with last dimension 3 or 4 is
+    treated as color.
 
     Raises:
         ValueError: The file has no pixel data or is not a single-frame 2D image.
     """
 
-    dataset = _pydicom().dcmread(str(path), force=True)
+    dataset = _pydicom().dcmread(str(path))
     if "PixelData" not in dataset:
         raise ValueError(f"DICOM file has no pixel data: {path}.")
     if int(getattr(dataset, "NumberOfFrames", 1) or 1) > 1:
@@ -76,9 +113,9 @@ def load_dicom_grayscale(path: str | Path) -> FloatArray:
             f"{pixels.shape} for {path}."
         )
     values = pixels.astype(np.float64, copy=False)
-    slope = float(getattr(dataset, "RescaleSlope", 1.0) or 1.0)
-    intercept = float(getattr(dataset, "RescaleIntercept", 0.0) or 0.0)
-    values = values * slope + intercept
+    slope = _dicom_float(dataset, "RescaleSlope", default=1.0, path=path, reject_zero=True)
+    intercept = _dicom_float(dataset, "RescaleIntercept", default=0.0, path=path)
+    values = _replace_non_finite(values * slope + intercept)
     if str(getattr(dataset, "PhotometricInterpretation", "")).upper() == "MONOCHROME1":
         values = values.max() - values
     return scale_to_unit_range(values)
@@ -92,11 +129,13 @@ def scale_to_unit_range(values: RealArray) -> FloatArray:
         low, high = int(values.min()), int(values.max())
         origin = max(low, 0) + min(high, 0)
         values = values - np.asarray(origin, dtype=values.dtype)
-    values = np.asarray(values, dtype=np.float64)
-    low = float(values.min())
-    high = float(values.max())
-    values = (values - low) / (high - low) if high > low else np.zeros_like(values)
-    return values.astype(np.float32)
+    float_values = _replace_non_finite(np.asarray(values, dtype=np.float64))
+    low = float(float_values.min())
+    high = float(float_values.max())
+    scaled = (
+        (float_values - low) / (high - low) if high > low else np.zeros_like(float_values)
+    )
+    return scaled.astype(np.float32)
 
 
 def scale_numpy_integer_range(
@@ -246,11 +285,11 @@ def restore_mask(
     canvas_width, canvas_height = (side, side) if pad_to_square else (width, height)
     grid_height, grid_width = probabilities.shape[1:]
 
-    def centres(size: int, canvas: int, grid: int) -> IntArray:
+    def centers(size: int, canvas: int, grid: int) -> IntArray:
         offset = (canvas - size) // 2
         return ((2 * (np.arange(size, dtype=np.int64) + offset) + 1) * grid) // (2 * canvas)
 
-    rows = centres(height, canvas_height, grid_height)
-    columns = centres(width, canvas_width, grid_width)
+    rows = centers(height, canvas_height, grid_height)
+    columns = centers(width, canvas_width, grid_width)
     selected = (probabilities[channel] >= threshold).astype(np.uint8)
     return Image.fromarray(np.ascontiguousarray(selected[rows[:, None], columns]))

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from functools import partial
 from io import BytesIO
@@ -20,6 +19,7 @@ from tempfile import TemporaryDirectory
 from typing import Literal, cast
 
 import numpy as np
+from medmlx_core.declarations import ModelDeclaration
 from medmlx_core.errors import (
     AssetNotReadyError,
     InvalidInputError,
@@ -27,8 +27,9 @@ from medmlx_core.errors import (
 )
 from medmlx_core.files import input_file, output_targets, publish
 from medmlx_core.outputs import artifact
+from medmlx_core.runtime import import_mlx
 from medmlx_core.weights import model_folder, weights_revision
-from PIL import UnidentifiedImageError
+from PIL import Image, UnidentifiedImageError
 
 from flexray_mlx._bundle import (
     BUNDLE_FILES,
@@ -111,7 +112,7 @@ from flexray_mlx.tta import (
     view_probabilities,
 )
 
-MODEL = {
+MODEL: ModelDeclaration = {
     "id": "flexray",
     "label": "FleXray",
     "task": "segmentation",
@@ -155,7 +156,6 @@ def _load_models(bundles: Sequence[Path]) -> tuple[Forward, ...]:
     checkpoint that does not match the released network fails here, before
     inference.
     """
-    from medmlx_core.runtime import import_mlx
     from yaml import YAMLError
 
     import_mlx()
@@ -286,6 +286,7 @@ def _input_errors() -> tuple[type[BaseException], ...]:
     """Exceptions meaning an unreadable input; pydicom's parse error only if installed."""
     errors: tuple[type[BaseException], ...] = (
         EOFError,
+        Image.DecompressionBombError,
         OSError,
         UnidentifiedImageError,
         ValueError,
@@ -528,7 +529,8 @@ def _run_case(
     except _input_errors() as error:
         raise InvalidInputError(f"Unreadable FleXray radiograph {source_path}: {error}") from error
 
-    # Every argument the bundle does not define is checked; only now may weights download.
+    # Every argument and input is valid; admit MLX before downloading weights.
+    import_mlx()
     weights_root = (
         resident.root if resident is not None and resident.root is not None
         else model_folder("flexray", weights_path).absolute()
@@ -572,22 +574,18 @@ def _run_case(
     except _input_errors() as error:
         raise InvalidInputError(f"Unreadable FleXray radiograph {source_path}: {error}") from error
     del grayscale
-    # The source preview is independent of the network. Encode it while Metal
-    # runs, then publish the same PNG with the other three files as one unit.
-    preview = BytesIO()
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        encoded = pool.submit(source.save, preview, format="PNG")
-        probabilities = _predict(
-            admitted.bundles,
-            prepared,
-            preprocessing=preprocessing,
-            settings=settings,
-            member_residency=member_residency,
-            resident=resident,
-        )
-        encoded.result()
+    probabilities = _predict(
+        admitted.bundles,
+        prepared,
+        preprocessing=preprocessing,
+        settings=settings,
+        member_residency=member_residency,
+        resident=resident,
+    )
     if probabilities.shape != (CHANNELS, *MODEL_GRID) or not np.isfinite(probabilities).all():
         raise ModelExecutionError("FleXray returned invalid full-channel probabilities")
+    preview = BytesIO()
+    source.save(preview, format="PNG")
     channel = labels.index(label_name)
     box = preprocessing.content_box(source.height, source.width)
     mask = restore_mask(
@@ -624,7 +622,7 @@ def _run_case(
         targets["mask"]: mask.save,
         targets["probabilities"]: lambda path: np.save(path, probabilities, allow_pickle=False),
         targets["metadata"]: lambda path: path.write_text(
-            json.dumps(record, indent=2) + "\n", encoding="utf-8"
+            json.dumps(record, indent=2, allow_nan=False) + "\n", encoding="utf-8"
         ),
     })
     return {

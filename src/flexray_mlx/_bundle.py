@@ -5,14 +5,11 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
 from medmlx_core.errors import AssetNotReadyError
 
 from flexray_mlx._types import JsonValue
-
-if TYPE_CHECKING:
-    from flexray_mlx._types import EnsembleManifest
 
 MEMBERS = ("flux0375", "flux000", "flux025", "flux050", "flux075")
 CHANNELS = 61
@@ -81,16 +78,39 @@ def admit_bundle(root: Path, *, ensemble: bool) -> AdmittedBundle:
 
     if not root.is_dir():
         raise missing_asset(root)
-    manifest = cast("EnsembleManifest", read_json(root / "ensemble.json"))
+    raw_manifest = read_json(root / "ensemble.json")
+    if not isinstance(raw_manifest, dict):
+        raise AssetNotReadyError(
+            "FleXray ensemble.json is malformed",
+            reason="malformed ensemble.json",
+            hint=WEIGHTS_HINT,
+        )
+    raw_members = raw_manifest.get("members")
+    flagship = raw_manifest.get("flagship")
+    if not isinstance(raw_members, list):
+        raise AssetNotReadyError(
+            "FleXray ensemble.json is malformed",
+            reason="malformed ensemble.json",
+            hint=WEIGHTS_HINT,
+        )
     try:
-        listed = tuple(Path(str(item["subfolder"])).name for item in manifest["members"])
-        flagship = manifest.get("flagship")
-    except (AttributeError, KeyError, TypeError) as error:
+        listed = tuple(
+            Path(str(item["subfolder"])).name
+            for item in raw_members
+            if isinstance(item, dict)
+        )
+    except (KeyError, TypeError) as error:
         raise AssetNotReadyError(
             "FleXray ensemble.json is malformed",
             reason="malformed ensemble.json",
             hint=WEIGHTS_HINT,
         ) from error
+    if len(listed) != len(raw_members):
+        raise AssetNotReadyError(
+            "FleXray ensemble.json is malformed",
+            reason="malformed ensemble.json",
+            hint=WEIGHTS_HINT,
+        )
     if flagship != "members/flux0375" or listed != MEMBERS:
         raise AssetNotReadyError(
             "FleXray ensemble layout differs from the pinned release",
@@ -115,7 +135,6 @@ def admit_bundle(root: Path, *, ensemble: bool) -> AdmittedBundle:
                 reason="inconsistent ensemble members",
                 hint=WEIGHTS_HINT,
             )
-    assert reference_schema is not None
     raw_names = reference_schema.get("label_names") if isinstance(reference_schema, dict) else None
     if not isinstance(raw_names, list):
         raise AssetNotReadyError(

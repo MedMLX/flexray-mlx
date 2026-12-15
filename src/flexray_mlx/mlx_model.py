@@ -8,7 +8,6 @@ port implements those steps separately and uses MLX for the network forward pass
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -23,11 +22,8 @@ from flexray_mlx._types import FloatArray
 if TYPE_CHECKING:
     from mlx.core import array
 
-    from flexray_mlx._types import NeuralRuntime
-
 # Namespaces stay lazy until this native implementation is admitted.
 mx = import_mlx()
-nn = cast("NeuralRuntime", import_module("mlx.nn"))
 
 _FILTERS = (64, 128, 256, 512, 512, 720, 1024)
 
@@ -61,10 +57,13 @@ class FleXrayMlxModel:
             OSError: ``config.yml`` cannot be read. Malformed YAML raises the
                 YAML library's own errors.
         """
-        config = cast(
-            dict[str, dict[str, object]],
-            yaml.safe_load((bundle / "config.yml").read_text(encoding="utf-8")),
-        )["model"]
+        raw_config: object = yaml.safe_load((bundle / "config.yml").read_text(encoding="utf-8"))
+        if not isinstance(raw_config, Mapping):
+            raise ValueError("Unsupported FleXray MLX config.yml structure")
+        raw_model: object = cast(Mapping[str, object], raw_config).get("model")
+        if not isinstance(raw_model, Mapping):
+            raise ValueError("Unsupported FleXray MLX config.yml model section")
+        config = cast(Mapping[str, object], raw_model)
         expected: dict[str, object] = {
             "_class": "fxr.models.UNet",
             "in_channels": 1,
@@ -103,7 +102,6 @@ class FleXrayMlxModel:
         }
         # MLX is lazy; evaluate transposed weights before the first forward pass.
         mx.eval(*self.weights.values())
-        self._pool = nn.MaxPool2d(kernel_size=2, stride=2)
         # One compiled pure function per residual block; mx.compile retraces when the
         # batch shape changes. Weights are captured as constants, which is valid
         # because they never change after loading.
@@ -147,7 +145,7 @@ class FleXrayMlxModel:
             x = self._run_block(x, f"down_blocks.{index}")
             if index < len(_FILTERS) - 1:
                 skips.append(x)
-                x = self._pool(x)
+                x = _max_pool2x2(x)
         for index, skip in enumerate(reversed(skips)):
             # Preserve corner alignment and resized-before-skip channel order,
             # while avoiding the separate bilinear samples and resize tensor.
@@ -176,7 +174,13 @@ class FleXrayMlxModel:
             raise ValueError(f"FleXray MLX expects Bx1x256x256, got {images.shape}")
         logits = self.forward_native(mx.array(np.asarray(images, dtype=np.float32)))
         mx.eval(logits)
-        return cast(FloatArray, np.asarray(logits)).transpose(0, 3, 1, 2).copy()
+        return np.asarray(logits, dtype=np.float32).transpose(0, 3, 1, 2).copy()
+
+
+def _max_pool2x2(x: array) -> array:
+    """Apply 2x2 stride-2 max pooling to an even-sized NHWC tensor without mlx.nn."""
+    batch, height, width, channels = x.shape
+    return mx.max(mx.reshape(x, (batch, height // 2, 2, width // 2, 2, channels)), axis=(2, 4))
 
 
 def _compiled_block(weights: Mapping[str, array], prefix: str) -> Callable[[array], array]:

@@ -6,7 +6,6 @@ from typing import NotRequired, Protocol, TypedDict
 
 import numpy as np
 from medmlx_core.outputs import RunResult as _RunResult
-from medmlx_core.typing import ArrayLayer
 from numpy.typing import NDArray
 
 type HostArray = NDArray[np.generic]
@@ -19,15 +18,6 @@ type UIntArray = NDArray[np.uint32]
 type JsonValue = bool | int | float | str | list[JsonValue] | dict[str, JsonValue] | None
 
 
-class NeuralRuntime(Protocol):
-    def MaxPool2d(
-        self, kernel_size: int | tuple[int, int], stride: int | tuple[int, int] | None = None,
-        padding: int | tuple[int, int] | None = 0,
-    ) -> ArrayLayer:
-        """Construct a two-dimensional MLX max-pooling layer."""
-        ...
-
-
 class DicomDataset(Protocol):
     pixel_array: RealArray
 
@@ -37,7 +27,7 @@ class DicomDataset(Protocol):
 
 
 class DicomRuntime(Protocol):
-    def dcmread(self, fp: str, *, force: bool = False) -> DicomDataset:
+    def dcmread(self, fp: str) -> DicomDataset:
         """Read one DICOM dataset from a file path."""
         ...
 

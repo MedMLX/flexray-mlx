@@ -7,6 +7,7 @@ The package and MedMLX declaration import MLX only when inference needs it.
 from __future__ import annotations
 
 from importlib import import_module
+from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -16,7 +17,10 @@ if TYPE_CHECKING:
 
 __all__ = ["FleXrayMlxModel", "load_model", "run"]
 
-__version__ = "0.3.2"
+try:
+    __version__ = version("flexray-mlx")
+except PackageNotFoundError:
+    __version__ = "0.0.0"
 
 _EXPORTS = {
     "FleXrayMlxModel": "flexray_mlx.mlx_model",

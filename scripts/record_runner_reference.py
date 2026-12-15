@@ -87,7 +87,7 @@ def main() -> None:
             }
         else:
             keep = {k: v for k, v in old.items() if k in {"metadata", "weight_seed", "input_seed"}}
-        np.savez_compressed(path, **keep)
+        np.savez_compressed(path, allow_pickle=False, **keep)
 
 
 if __name__ == "__main__":

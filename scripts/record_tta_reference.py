@@ -11,11 +11,14 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
+from numpy.typing import NDArray
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 from _reference_cases import UPSTREAM_REVISION
 from _tta_cases import TTA_CASES, WEIGHT_SEEDS, seeded_input, seeded_weights, standardize_inputs
+
+type _FloatArray = NDArray[np.float32]
 
 
 def main() -> None:
@@ -42,7 +45,7 @@ def main() -> None:
     args.output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="flexray-tta-") as temporary:
         root = Path(temporary)
-        inputs = {"image": seeded_input()}
+        inputs: dict[str, _FloatArray] = {"image": seeded_input()}
         inputs.update(
             {f"standardize/{name}": value for name, value in standardize_inputs().items()}
         )
@@ -50,7 +53,7 @@ def main() -> None:
             inputs[f"clahe/{i}"] = seeded_input(shape)
         for seed in WEIGHT_SEEDS:
             inputs[f"weight/{seed}"], inputs[f"bias/{seed}"] = seeded_weights(seed)
-        np.savez_compressed(root / "inputs.npz", **inputs)
+        np.savez_compressed(root / "inputs.npz", allow_pickle=False, **inputs)
         Image.fromarray((seeded_input((37, 53)) * np.float32(255)).astype(np.uint8)).save(
             root / "image.png"
         )
@@ -87,7 +90,7 @@ def main() -> None:
             }
         else:
             retained = {"metadata": old["metadata"]}
-        np.savez_compressed(path, **retained)
+        np.savez_compressed(path, allow_pickle=False, **retained)
 
 
 if __name__ == "__main__":

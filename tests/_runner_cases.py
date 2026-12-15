@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import numpy as np
+import pytest
 from _arrays import DoubleArray, FloatArray, HostArray
 from _reference_cases import write_bundle
 from PIL import Image
@@ -101,7 +102,9 @@ def source_grid(model: HostArray, height: int, width: int) -> HostArray:
 def radiograph(height: int, width: int) -> DoubleArray:
     """Resize the sourced chest radiograph to the test's pixel grid."""
     default = Path.home() / ".cache/medmlx/test-data/chest_xray.jpg"
-    path = os.environ.get("MEDMLX_TEST_XRAY", str(default))
+    path = Path(os.environ.get("MEDMLX_TEST_XRAY", str(default)))
+    if not path.is_file():
+        pytest.skip(f"Missing FleXray test radiograph: {path}")
     with Image.open(path) as source:
         image = source.convert("L").resize((width, height), Image.Resampling.BILINEAR)
         return np.asarray(image, dtype=np.float64) / 255.0
