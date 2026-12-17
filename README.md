@@ -156,7 +156,7 @@ logits = model(np.zeros((1, 1, 256, 256), dtype=np.float32))  # Bx1x256x256 -> B
 Follow the [MedMLX MCP setup guide](https://github.com/MedMLX/medmlx/blob/main/docs/mcp.md) to run `flexray` from an MCP client. Weights download on first use.
 
 ```sh
-uv tool install --python 3.13 "medmlx[segment,mcp]"
+uv tool install --python 3.13 "medmlx[all,mcp]"
 medmlx describe flexray
 ```
 
