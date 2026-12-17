@@ -72,7 +72,7 @@ each member that runs.
 | `tta_seed` | `None` by default, unseeded as in FleXray; an integer reproduces Torch CPU augmentation draws |
 | `normalization_scheme` | `None` keeps the bundle's; or `none`, `minmax`, `percentile_minmax` or `standardize` |
 | `overwrite` | `False` by default; existing outputs are replaced only when `True` |
-| `member_residency` | `all` by default; `one` loads ensemble members one at a time, spooling per-view probabilities to a temporary folder, with identical results |
+| `member_residency` | `all` by default; `one` loads one member at a time and uses temporary files only for multiple views. Both give identical results |
 
 - **DICOM:** files end in `.dcm` or `.dicom` (any case), or have no suffix and `DICM`
   at byte 128; other suffixes, such as `.ima`, are read as raster images.

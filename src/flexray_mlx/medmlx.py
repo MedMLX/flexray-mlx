@@ -10,7 +10,7 @@ mask, with nearest-neighbor restoration of upstream's thresholded decisions.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 from io import BytesIO
@@ -239,11 +239,9 @@ def _predict(
     """Run every member's MLX U-Net on every view; return ``61x256x256``.
 
     ``"all"`` loads every member first and evaluates pass by pass. ``"one"``
-    keeps one member's weights resident at a time: the views are drawn once,
-    each member writes its per-view probabilities to a private temporary
-    spool and is released, and the spooled terms are then summed in the same
-    pass-major order, so both policies return identical float32 bits. The
-    spool holds ``passes * members`` arrays of ``B x 61 x 256 x 256`` float32.
+    keeps one member resident at a time. A single view can be summed directly
+    in member order. Multiple views use a temporary spool to preserve the same
+    pass-major order and identical float32 results.
     """
     if member_residency == "all" or len(bundles) == 1:
         if resident is None or resident.models is None:
@@ -263,6 +261,17 @@ def _predict(
         )
         return probabilities[0]
     views = _execute(lambda: list(prepared_views(prepared, settings, preprocessing.normalize)))
+    if len(views) == 1:
+        view, flipped = views[0]
+
+        def terms() -> Iterator[FloatArray]:
+            for bundle in bundles:
+                (model,) = _load_models((bundle,))
+                yield _execute(partial(view_probabilities, model, view, flipped))
+                del model
+
+        return mean_probabilities(terms(), len(bundles))[0]
+
     with TemporaryDirectory(prefix="flexray-mlx-spool-") as spool:
         term = [
             [Path(spool) / f"{view}-{member}.npy" for member in range(len(bundles))]
@@ -429,9 +438,8 @@ def run(
             model bundle files, including their file aliases.
         member_residency: ``"all"`` (default) loads every ensemble member before
             inference. ``"one"`` keeps one member's weights resident at a time and
-            spools its per-view probabilities to a temporary directory
-            (``tta_samples * members`` arrays of 61x256x256 float32); the result is
-            bit-identical. Without ``ensemble`` both values run the same path.
+            uses temporary files only for multiple views. Both policies use
+            the same float32 summation order.
 
     Returns:
         ``outputs`` maps ``mask`` to ``source_image_label.png`` (uint8 0/1 on the
