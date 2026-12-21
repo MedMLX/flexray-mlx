@@ -16,7 +16,7 @@ Segment anatomical structures in radiographs.
 
 <sub>Lung, heart and rib masks on Mikael Häggström’s [chest radiograph](https://commons.wikimedia.org/wiki/File:Normal_posteroanterior_%28PA%29_chest_radiograph_%28X-ray%29.jpg), CC0.</sub>
 
-[Model guide](https://medmlx.org/models/flexray-mlx/) · [Weights](https://huggingface.co/MedMLX/flexray-mlx) · [Original model](https://github.com/VictorButoi/FleXray)
+[Model guide](https://medmlx.org/models/flexray-mlx/) · [Get started with MedMLX](https://medmlx.org/get-started/) · [Weights](https://huggingface.co/MedMLX/flexray-mlx) · [Original model](https://github.com/VictorButoi/FleXray)
 
 </div>
 
