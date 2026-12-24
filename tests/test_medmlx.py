@@ -6,7 +6,6 @@ Reference scripts import only upstream fxr and Torch; tests read recorded arrays
 from __future__ import annotations
 
 import json
-import os
 import weakref
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -15,7 +14,7 @@ from typing import cast
 import medmlx_core.weights as core_weights
 import numpy as np
 import pytest
-from _reference_cases import FIXTURES, UPSTREAM_REVISION
+from _reference_cases import FIXTURES, UPSTREAM_REVISION, real_reference
 from _runner_cases import (
     CASES,
     CONTENT_BOX_SIZES,
@@ -53,9 +52,7 @@ def _recording(name: str) -> dict[str, HostArray]:
         assert json.loads(str(data["metadata"]))["flexray_revision"] == UPSTREAM_REVISION
         arrays = {key: data[key] for key in data.files}
     if name in {"runner_reference", "runner_preprocessing", "runner_run"}:
-        default = Path(__file__).resolve().parents[1] / "work/real-reference"
-        directory = Path(os.environ.get("MEDMLX_TEST_REFERENCES", str(default)))
-        with np.load(directory / f"{name}.npz", allow_pickle=False) as data:
+        with np.load(real_reference(f"{name}.npz"), allow_pickle=False) as data:
             assert json.loads(str(data["real_metadata"]))["flexray_revision"] == UPSTREAM_REVISION
             arrays.update({key: data[key] for key in data.files})
     return arrays

@@ -1,11 +1,16 @@
 """Upstream UNet parity."""
 
-import os
 from pathlib import Path
 
 import numpy as np
 import pytest
-from _reference_cases import FIXTURES, UPSTREAM_REVISION, full_state_dict, write_bundle
+from _reference_cases import (
+    FIXTURES,
+    UPSTREAM_REVISION,
+    full_state_dict,
+    real_reference,
+    write_bundle,
+)
 from _runner_cases import seeded_member_logits, write_case, write_release_bundle
 from medmlx_core.errors import AssetNotReadyError
 
@@ -23,9 +28,7 @@ def test_full_model_matches_upstream_unet(tmp_path: Path) -> None:
         metadata = json.loads(str(fixture["metadata"]))
         assert metadata["flexray_revision"] == UPSTREAM_REVISION
         write_bundle(tmp_path, weight_seed=int(fixture["weight_seed"]))
-    default = Path(__file__).resolve().parents[1] / "work/real-reference"
-    directory = Path(os.environ.get("MEDMLX_TEST_REFERENCES", str(default)))
-    with np.load(directory / "flexray_full.npz", allow_pickle=False) as fixture:
+    with np.load(real_reference("flexray_full.npz"), allow_pickle=False) as fixture:
         assert json.loads(str(fixture["real_metadata"]))["flexray_revision"] == UPSTREAM_REVISION
         actual = FleXrayMlxModel(tmp_path)(fixture["images"])
         expected = fixture["output_nhwc"].transpose(0, 3, 1, 2)
