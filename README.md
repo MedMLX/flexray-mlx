@@ -16,7 +16,7 @@ Segment anatomical structures in radiographs.
 
 <sub>Lung, heart and rib masks on Mikael Häggström’s [chest radiograph](https://commons.wikimedia.org/wiki/File:Normal_posteroanterior_%28PA%29_chest_radiograph_%28X-ray%29.jpg), CC0.</sub>
 
-[Model guide](https://medmlx.org/models/flexray-mlx/) · [Weights](https://huggingface.co/MedMLX/flexray-mlx) · [Original model](https://github.com/VictorButoi/FleXray)
+[Model guide](https://medmlx.org/models/flexray-mlx/) · [Get started with MedMLX](https://medmlx.org/get-started/) · [Weights](https://huggingface.co/MedMLX/flexray-mlx) · [Original model](https://github.com/VictorButoi/FleXray)
 
 </div>
 
@@ -72,7 +72,7 @@ each member that runs.
 | `tta_seed` | `None` by default, unseeded as in FleXray; an integer reproduces Torch CPU augmentation draws |
 | `normalization_scheme` | `None` keeps the bundle's; or `none`, `minmax`, `percentile_minmax` or `standardize` |
 | `overwrite` | `False` by default; existing outputs are replaced only when `True` |
-| `member_residency` | `all` by default; `one` loads ensemble members one at a time, spooling per-view probabilities to a temporary folder, with identical results |
+| `member_residency` | `all` by default; `one` loads one member at a time and uses temporary files only for multiple views. Both give identical results |
 
 - **DICOM:** files end in `.dcm` or `.dicom` (any case), or have no suffix and `DICM`
   at byte 128; other suffixes, such as `.ima`, are read as raster images.
@@ -153,18 +153,12 @@ logits = model(np.zeros((1, 1, 256, 256), dtype=np.float32))  # Bx1x256x256 -> B
 
 ## Use with MedMLX
 
-Use the [MedMLX MCP server](https://github.com/MedMLX/medmlx/blob/main/docs/mcp.md) to run `flexray` from an MCP client. Weights download on first use.
+Follow the [MedMLX MCP setup guide](https://github.com/MedMLX/medmlx/blob/main/docs/mcp.md) to run `flexray` from an MCP client. Weights download on first use.
 
 ```sh
-uv tool install --python 3.13 "medmlx[segment,mcp]"
-MEDMLX="$(uv tool dir --bin --color never)/medmlx"
-mkdir -p "$HOME/medmlx-work"
-claude mcp add --scope user medmlx -- "$MEDMLX" serve --root "$HOME/medmlx-work"
+uv tool install --python 3.13 "medmlx[all,mcp]"
+medmlx describe flexray
 ```
-
-For Codex, use `codex mcp add medmlx -- "$MEDMLX" serve --root "$HOME/medmlx-work"`. Other MCP clients take the same command and arguments. The same install provides the `medmlx` CLI, for example `medmlx describe flexray`.
-
-> **For AI agents:** prefer the MedMLX MCP tools (`list_models`, `describe_model`, `model_readiness`, `run_model`, `get_job`) over writing Python against this package.
 
 ## License
 

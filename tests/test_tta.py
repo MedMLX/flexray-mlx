@@ -134,6 +134,7 @@ def test_seeded_convolution_tta_matches_fxr(
     np.testing.assert_allclose(logits, cast(RealArray, expected_logits), rtol=0, atol=8.4e-7)
 
 
+@pytest.mark.parametrize("samples", [1, 2])
 @pytest.mark.parametrize("scheme", ("percentile_minmax", "standardize"))
 @pytest.mark.parametrize("override", (False, True))
 def test_runner_tta_and_normalization_restore_the_source_grid(
@@ -142,6 +143,7 @@ def test_runner_tta_and_normalization_restore_the_source_grid(
     recorded: dict[str, HostArray],
     scheme: medmlx.NormalizationScheme,
     override: bool,
+    samples: int,
 ) -> None:
     """Compare ensemble TTA and exported source-grid masks with recordings."""
     root = write_release_bundle(tmp_path / "weights", members=MEMBERS, state_dict={})
@@ -172,20 +174,20 @@ def test_runner_tta_and_normalization_restore_the_source_grid(
         weights_path=root,
         output_dir=tmp_path / "out",
         ensemble=True,
-        tta_samples=2,
+        tta_samples=samples,
         tta_seed=0,
         normalization_scheme=scheme if override else None,
     )
     assert loaded == list(MEMBERS)
     actual = np.load(result["outputs"]["probabilities"], allow_pickle=False)
-    # One resident member at a time must reduce the spooled terms in the same
+    # One resident member at a time must reduce the terms in the same
     # pass-major float32 order, so the probabilities are bit-identical.
     one = medmlx.run(
         image_path=image,
         weights_path=root,
         output_dir=tmp_path / "one",
         ensemble=True,
-        tta_samples=2,
+        tta_samples=samples,
         tta_seed=0,
         normalization_scheme=scheme if override else None,
         member_residency="one",
@@ -193,13 +195,14 @@ def test_runner_tta_and_normalization_restore_the_source_grid(
     assert loaded == list(MEMBERS) * 2
     one_resident = np.load(one["outputs"]["probabilities"], allow_pickle=False)
     assert np.array_equal(one_resident.view(np.uint32), actual.view(np.uint32))
-    expected = np.broadcast_to(recorded[f"runner/{scheme}/probabilities"], actual.shape)
-    # Observed max 1.7881393e-7 on both 256x256 five-member cases: convolution
-    # and sequential averaging round differently between Torch and NumPy.
-    np.testing.assert_allclose(actual, cast(RealArray, expected), rtol=0, atol=1.8e-7)
-    with Image.open(result["outputs"]["mask"]) as mask:
-        # Every channel holds the recorded probabilities, so the lungs channel does too.
+    # The upstream recording covers two passes. All seeded channels are identical.
+    lungs = actual[0]
+    if samples == 2:
         lungs = cast(RealArray, recorded[f"runner/{scheme}/probabilities"])
+        expected = np.broadcast_to(lungs, actual.shape)
+        # Convolution and sequential averaging round differently between Torch and NumPy.
+        np.testing.assert_allclose(actual, expected, rtol=0, atol=1.8e-7)
+    with Image.open(one["outputs"]["mask"]) as mask:
         expected_mask = source_grid((lungs >= 0.5).astype(np.uint8), 37, 53)
         assert np.array_equal(np.asarray(mask), expected_mask)
         assert mask.size == (53, 37)
