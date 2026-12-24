@@ -104,7 +104,7 @@ def radiograph(height: int, width: int) -> DoubleArray:
     default = Path.home() / ".cache/medmlx/test-data/chest_xray.jpg"
     path = Path(os.environ.get("MEDMLX_TEST_XRAY", str(default)))
     if not path.is_file():
-        pytest.skip(f"Missing FleXray test radiograph: {path}")
+        pytest.skip(f"Missing FleXray test radiograph: {path}", allow_module_level=True)
     with Image.open(path) as source:
         image = source.convert("L").resize((width, height), Image.Resampling.BILINEAR)
         return np.asarray(image, dtype=np.float64) / 255.0

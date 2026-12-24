@@ -1,5 +1,6 @@
 """Deterministic bundle inputs shared by the equivalence and runner tests."""
 
+import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Protocol, cast
@@ -94,3 +95,15 @@ def write_bundle(
         full_state_dict(weight_seed) if state_dict is None else state_dict,
         str(bundle / "model.safetensors"),
     )
+
+
+def real_reference(filename: str) -> Path:
+    """Locate a local recording, or name the commands that make it."""
+    default = Path(__file__).resolve().parents[1] / "work/real-reference"
+    path = Path(os.environ.get("MEDMLX_TEST_REFERENCES", str(default))) / filename
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"{path} is missing. Record it with scripts/record_runner_reference.py and "
+            "scripts/record_tta_reference.py (tests/README.md)"
+        )
+    return path
