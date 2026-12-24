@@ -46,15 +46,6 @@ class Normalization(TypedDict):
     std: float | None
 
 
-class EnsembleMember(TypedDict):
-    subfolder: str
-
-
-class EnsembleManifest(TypedDict):
-    members: list[EnsembleMember]
-    flagship: str
-
-
 class RunOutputs(TypedDict):
     """POSIX paths of the files ``run`` writes to its output directory."""
 
