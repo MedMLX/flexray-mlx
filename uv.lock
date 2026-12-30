@@ -80,7 +80,7 @@ dev = [
 requires-dist = [
     { name = "hypothesis", marker = "extra == 'dev'", specifier = ">=6.140,<7" },
     { name = "medmlx-core", specifier = ">=0.3.8,<0.4" },
-    { name = "mlx", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'", specifier = ">=0.32.5,<0.33" },
+    { name = "mlx", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'", specifier = ">=0.32.5,<0.34" },
     { name = "numpy", specifier = ">=2.0,<3" },
     { name = "pillow", specifier = ">=13,<14" },
     { name = "pydicom", specifier = ">=3,<4" },
