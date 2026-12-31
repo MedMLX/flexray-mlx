@@ -62,7 +62,7 @@ each member that runs.
 
 | Argument | Meaning |
 | --- | --- |
-| `image_path` | One radiograph: an image Pillow reads (PNG, TIFF, ...) or a single-frame 2D DICOM |
+| `image_path` | One radiograph: an image Pillow reads (PNG, TIFF, ...) or a single-frame 2D DICOM. 16-bit images must be grayscale |
 | `output_dir` | Output directory, created if missing |
 | `weights_path` | Optional bundle folder, as above |
 | `label_name` | Structure to threshold into the mask, `lungs` by default (any label, such as `heart`, `rib_5` or `vertebra_l1`) |

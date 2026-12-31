@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 import pydicom
 from medmlx_core.errors import InvalidInputError
+from medmlx_core.images import exceeds_8_bits
 from numpy.typing import NDArray
 from PIL import Image, ImageOps
 
@@ -173,8 +174,8 @@ def _grayscale_pixels(image: Image.Image) -> RealArray:
     """Convert a Pillow image to a 2D grayscale array as upstream does.
 
     Applies the EXIF orientation and composites transparency over black. Modes
-    ``1``, ``L``, ``I``, ``I;16`` and ``F`` keep their values; other modes go
-    through Pillow's ``convert("L")``.
+    ``1``, ``L``, ``F`` and the integer modes (``I``, ``I;16`` in either byte
+    order) keep their values; other modes go through Pillow's ``convert("L")``.
     """
     image = ImageOps.exif_transpose(image)
     if (
@@ -184,15 +185,28 @@ def _grayscale_pixels(image: Image.Image) -> RealArray:
     ):
         canvas = Image.new("RGBA", image.size, (0, 0, 0, 255))
         image = Image.alpha_composite(canvas, image.convert("RGBA"))
-    grayscale = image if image.mode in {"1", "L", "I", "I;16", "F"} else image.convert("L")
-    return np.array(grayscale, copy=True)
+    # Pillow's convert("L") clips the big-endian mode I;16B to 255.
+    keep = image.mode in {"1", "L", "F"} or image.mode.startswith("I")
+    pixels = np.array(image if keep else image.convert("L"), copy=True)
+    return pixels.astype(pixels.dtype.newbyteorder("="), copy=False)
 
 
 def _load_image_file(path: str | Path) -> Image.Image | FloatArray:
-    """Load DICOM pixels or a detached Pillow raster image."""
+    """Load DICOM pixels or a detached Pillow raster image.
+
+    Raises:
+        InvalidInputError: A color image stores more than 8 bits per channel, which
+            Pillow would cut to the high byte. 16-bit grayscale is accepted.
+    """
     if is_dicom_path(path):
         return load_dicom_grayscale(path)
     with Image.open(path) as opened:
+        grayscale = opened.mode == "F" or opened.mode.startswith("I")
+        if exceeds_8_bits(opened) and not grayscale:
+            raise InvalidInputError(
+                f"{path} is a color image with more than 8 bits per channel; "
+                "save it as 16-bit grayscale or 8-bit color"
+            )
         opened.load()
         return opened.copy()
 

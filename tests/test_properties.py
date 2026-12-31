@@ -14,6 +14,7 @@ from medmlx_core.errors import AssetNotReadyError, InvalidInputError
 from PIL import Image
 
 from flexray_mlx import medmlx
+from flexray_mlx._io import load_grayscale_array
 from flexray_mlx._types import FloatArray
 from flexray_mlx.tta import predict_with_tta
 
@@ -180,3 +181,20 @@ def test_load_tensors_rejects_non_finite_weights(tmp_path: Path, bad_value: floa
             weights_path=root,
             output_dir=tmp_path / "out",
         )
+
+
+def test_16_bit_images_keep_their_gray_values_or_are_refused(tmp_path: Path) -> None:
+    """Gray keeps its values in either byte order; 16-bit color would lose its low byte."""
+    values = np.arange(64, dtype=np.uint16).reshape(8, 8) * 65
+    for mode, order in (("I;16", "<u2"), ("I;16B", ">u2")):
+        gray = tmp_path / f"{order[1:]}-{mode[-1]}.tif"
+        Image.frombytes(mode, (8, 8), values.astype(order).tobytes()).save(gray)
+        np.testing.assert_array_equal(load_grayscale_array(gray), values)
+
+    path = tmp_path / "color16.png"
+    path.write_bytes(bytes.fromhex(
+        "89504e470d0a1a0a0000000d4948445200000001000000011002000000c0e78f9d"
+        "0000000f49444154789c63103209ab98b507000627026b0eded57a0000000049454e44ae426082"
+    ))
+    with pytest.raises(InvalidInputError, match="more than 8 bits"):
+        load_grayscale_array(path)
