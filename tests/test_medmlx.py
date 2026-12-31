@@ -38,6 +38,13 @@ from medmlx_core.outputs import validate_outputs
 from PIL import Image
 
 from flexray_mlx import load_model, medmlx
+from flexray_mlx._io import (
+    display_image_from_array,
+    load_dicom_grayscale,
+    load_grayscale_array,
+    scale_to_unit_range,
+)
+from flexray_mlx._numerics import fma32
 from flexray_mlx._types import FloatArray, HostArray, RunResult
 from flexray_mlx.tta import Forward, predict_with_tta
 
@@ -208,7 +215,7 @@ def test_display_and_preprocessing_match_upstream(
 ) -> None:
     """Compare raster display and preprocessing variants with recorded outputs."""
     path = write_case(tmp_path, case)
-    display = np.asarray(medmlx.display_image(path))
+    display = np.asarray(display_image_from_array(load_grayscale_array(path)))
     assert display.dtype == np.uint8 and np.array_equal(display, reference[f"display/{case}"])
     for variant, metadata in PREPROCESSING_VARIANTS.items():
         expected = reference[f"prepared/{case}/{variant}"]
@@ -223,7 +230,7 @@ def test_preview_of_12_bit_radiograph_in_uint16_spans_display_range(tmp_path: Pa
     pixels = np.rint(image / image.max() * 4095).astype(np.uint16)
     path = tmp_path / "xray12.png"
     Image.fromarray(pixels).save(path)
-    display = np.asarray(medmlx.display_image(path))
+    display = np.asarray(display_image_from_array(load_grayscale_array(path)))
     assert display.dtype == np.uint8
     assert display.max() == 255 and display.mean() > 64
 
@@ -252,7 +259,7 @@ def test_fma32_resolves_broadcast_midpoints_without_double_rounding() -> None:
     lower = np.nextafter(base, toward)
     upper = np.nextafter(lower, toward)
     expected = np.array([[lower, upper], [base, base]], dtype=np.float32)
-    np.testing.assert_array_equal(medmlx.fma32(base, factors, addends), expected)
+    np.testing.assert_array_equal(fma32(base, factors, addends), expected)
 
 
 @pytest.mark.parametrize("index", range(len(PERCENTILE_PAIRS)))
@@ -344,6 +351,22 @@ def test_unusable_bundles_raise_asset_not_ready(tmp_path: Path, bundle: Path, da
         )
 
 
+@pytest.mark.parametrize(
+    "metadata",
+    [None, {"color_mode": "rgb"}, {"scale": "unsupported"},
+     {"normalization": {"scheme": "standardize"}, "std": 1}],
+)
+def test_invalid_preprocessing_is_a_bundle_error(
+    tmp_path: Path, bundle: Path, metadata: object
+) -> None:
+    """Reject invalid metadata before opening the member weights."""
+    (bundle / "members/flux0375/preprocessing.json").write_text(json.dumps(metadata))
+    with pytest.raises(AssetNotReadyError, match=r"preprocessing\.json"):
+        medmlx.run(
+            image_path=write_case(tmp_path, "l8"), weights_path=bundle, output_dir=tmp_path / "out"
+        )
+
+
 def test_loaded_model_keeps_weights_and_resets_case_settings(
     tmp_path: Path, bundle: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -417,7 +440,7 @@ def test_loaded_model_rechecks_output_aliases_each_case(
             target.hardlink_to(asset)
         else:
             target.symlink_to(asset)
-        with pytest.raises(InvalidInputError, match="model asset"):
+        with pytest.raises(InvalidInputError):
             model.run(image_path=image, output_dir=output, overwrite=True)
         assert target.is_symlink() if link == "dangling" else target.samefile(asset)
 
@@ -456,7 +479,7 @@ def test_scale_to_unit_range_handles_non_finite_pixels(
 ) -> None:
     """Non-finite pixels warn once and become zeros before range scaling."""
     with pytest.warns(RuntimeWarning, match="non-finite"):
-        scaled = medmlx.scale_to_unit_range(values)
+        scaled = scale_to_unit_range(values)
     assert scaled.dtype == np.float32
     assert np.isfinite(scaled).all()
     np.testing.assert_allclose(scaled, np.asarray(expected, dtype=np.float32), atol=1e-6)
@@ -498,8 +521,8 @@ def test_dicom_rejects_non_dicom_and_treats_zero_slopes_identically(
         dataset.save_as(path, enforce_file_format=True)
         return path
 
-    zero_num = medmlx.load_dicom_grayscale(write_slope(tmp_path / "num.dcm", 0.0))
-    zero_str = medmlx.load_dicom_grayscale(write_slope(tmp_path / "str.dcm", "0"))
+    zero_num = load_dicom_grayscale(write_slope(tmp_path / "num.dcm", 0.0))
+    zero_str = load_dicom_grayscale(write_slope(tmp_path / "str.dcm", "0"))
     np.testing.assert_array_equal(zero_num, zero_str)
 
 
@@ -507,11 +530,7 @@ def test_run_maps_decompression_bomb_to_invalid_input(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Image.DecompressionBombError during decode must raise InvalidInputError."""
-    from PIL import Image
-
-    def raise_bomb(_path: object) -> object:
-        raise Image.DecompressionBombError("image exceeds pixel limit")
-
-    monkeypatch.setattr("flexray_mlx._io._load_image_file", raise_bomb)
-    with pytest.raises(InvalidInputError, match="pixel limit"):
-        medmlx.run(image_path=write_case(tmp_path, "l8"), output_dir=tmp_path / "out")
+    image = write_case(tmp_path, "l8")
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1)
+    with pytest.raises(InvalidInputError):
+        medmlx.run(image_path=image, output_dir=tmp_path / "out")

@@ -14,7 +14,8 @@ from medmlx_core.errors import AssetNotReadyError, InvalidInputError
 from PIL import Image
 
 from flexray_mlx import medmlx
-from flexray_mlx._io import load_grayscale_array
+from flexray_mlx._bundle import CHANNELS
+from flexray_mlx._io import load_grayscale_array, restore_mask
 from flexray_mlx._types import FloatArray
 from flexray_mlx.tta import predict_with_tta
 
@@ -42,8 +43,8 @@ def test_restore_mask_integer_scale_exact_block_coverage(
 ) -> None:
     """When unpadded source is an integer multiple of grid, every model pixel covers m_h*m_w."""
     rng = np.random.default_rng(seed)
-    probs = rng.uniform(0.0, 1.0, size=(medmlx.CHANNELS, grid_h, grid_w)).astype(np.float32)
-    mask = medmlx.restore_mask(
+    probs = rng.uniform(0.0, 1.0, size=(CHANNELS, grid_h, grid_w)).astype(np.float32)
+    mask = restore_mask(
         probs,
         channel=0,
         pad_to_square=False,
@@ -105,7 +106,7 @@ def test_tta_gamma_guard_prevents_nan_on_negative_inputs(
     image[0, 0, 0, 1] = np.float32(max_val)
 
     def zero_forward(batch: FloatArray) -> FloatArray:
-        return np.zeros((batch.shape[0], medmlx.CHANNELS, *batch.shape[2:]), dtype=np.float32)
+        return np.zeros((batch.shape[0], CHANNELS, *batch.shape[2:]), dtype=np.float32)
 
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)

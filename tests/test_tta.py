@@ -19,6 +19,7 @@ from _tta_cases import TTA_CASES, WEIGHT_SEEDS, SeededForward, seeded_input, sta
 from PIL import Image
 
 from flexray_mlx import medmlx
+from flexray_mlx._preprocessing import NormalizationScheme
 from flexray_mlx._random import TorchRandom
 from flexray_mlx._types import HostArray, RealArray
 from flexray_mlx.tta import augment_batch, clahe, predict_with_tta
@@ -138,7 +139,7 @@ def test_runner_tta_and_normalization_restore_the_source_grid(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     recorded: dict[str, HostArray],
-    scheme: medmlx.NormalizationScheme,
+    scheme: NormalizationScheme,
     override: bool,
     samples: int,
 ) -> None:

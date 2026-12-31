@@ -94,21 +94,12 @@ class ImagePreprocessing:
             Sequence[SupportsInt], data.get("image_size", data.get("size", DEFAULT_IMAGE_SIZE))
         )
         image_size = _validate_image_size(size_value)
-        color_mode = str(data.get("color_mode", "grayscale")).lower()
-        if color_mode != "grayscale":
-            raise ValueError(
-                "FleXray inference currently supports only grayscale preprocessing; "
-                f"got color_mode={color_mode!r}."
-            )
-        scale = str(data.get("scale", "zero_one")).lower()
-        if scale not in {"zero_one", "none"}:
-            raise ValueError(f"preprocessing scale must be 'zero_one' or 'none', got {scale!r}.")
         normalization = _normalization_values(data)
         return cls(
             image_size=image_size,
-            color_mode=color_mode,
+            color_mode=str(data.get("color_mode", "grayscale")).lower(),
             pad_to_square=bool(data.get("pad_to_square", True)),
-            scale=scale,
+            scale=str(data.get("scale", "zero_one")).lower(),
             mean=normalization["mean"],
             std=normalization["std"],
             normalization_scheme=normalization["scheme"],
@@ -311,18 +302,10 @@ def _normalization_values(data: Mapping[str, object]) -> Normalization:
     canonical_percentiles = (
         None if percentiles is None else _validate_percentiles(cast(Sequence[float], percentiles))
     )
-    canonical_eps = _validate_eps(eps)
-    _validate_normalization(
-        scheme=scheme,
-        percentiles=canonical_percentiles,
-        eps=canonical_eps,
-        mean=canonical_mean,
-        std=canonical_std,
-    )
     return {
         "scheme": cast(str, scheme),
         "percentiles": canonical_percentiles,
-        "eps": canonical_eps,
+        "eps": _validate_eps(eps),
         "mean": canonical_mean,
         "std": canonical_std,
     }

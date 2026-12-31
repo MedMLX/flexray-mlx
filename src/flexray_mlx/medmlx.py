@@ -10,7 +10,7 @@ mask, with nearest-neighbor restoration of upstream's thresholded decisions.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 from io import BytesIO
@@ -29,79 +29,26 @@ from medmlx_core.files import input_file, output_targets, publish
 from medmlx_core.outputs import artifact
 from medmlx_core.runtime import import_mlx
 from medmlx_core.weights import model_folder, weights_revision
-from PIL import Image, UnidentifiedImageError
+from PIL import Image
+from pydicom.errors import InvalidDicomError
 
 from flexray_mlx._bundle import (
     BUNDLE_FILES,
+    CHANNELS,
+    MEMBERS,
     WEIGHTS_HINT,
+    AdmittedBundle,
+    admit_bundle,
     missing_asset,
-    read_json,
 )
-from flexray_mlx._bundle import (
-    CHANNELS as CHANNELS,
-)
-from flexray_mlx._bundle import (
-    MEMBERS as MEMBERS,
-)
-from flexray_mlx._bundle import (
-    AdmittedBundle as AdmittedBundle,
-)
-from flexray_mlx._bundle import (
-    admit_bundle as admit_bundle,
-)
-from flexray_mlx._io import (
-    DICOM_SUFFIXES as DICOM_SUFFIXES,
-)
-from flexray_mlx._io import (
-    display_image as display_image,
-)
-from flexray_mlx._io import (
-    display_image_from_array,
-    load_grayscale_array,
-)
-from flexray_mlx._io import (
-    is_dicom_path as is_dicom_path,
-)
-from flexray_mlx._io import (
-    load_dicom_grayscale as load_dicom_grayscale,
-)
-from flexray_mlx._io import (
-    restore_mask as restore_mask,
-)
-from flexray_mlx._io import (
-    scale_to_unit_range as scale_to_unit_range,
-)
-from flexray_mlx._numerics import (
-    fma32 as fma32,
-)
-from flexray_mlx._numerics import (
-    multilabel_probabilities as multilabel_probabilities,
-)
-from flexray_mlx._numerics import (
-    sleef_expf as sleef_expf,
-)
+from flexray_mlx._io import display_image_from_array, load_grayscale_array, restore_mask
 from flexray_mlx._preprocessing import (
-    DEFAULT_IMAGE_SIZE as DEFAULT_IMAGE_SIZE,
-)
-from flexray_mlx._preprocessing import (
-    DEFAULT_NORMALIZATION_EPS as DEFAULT_NORMALIZATION_EPS,
-)
-from flexray_mlx._preprocessing import (
-    DEFAULT_NORMALIZATION_PERCENTILES as DEFAULT_NORMALIZATION_PERCENTILES,
-)
-from flexray_mlx._preprocessing import (
+    DEFAULT_NORMALIZATION_PERCENTILES,
     NORMALIZATION_SCHEMES,
+    NormalizationScheme,
     prepare_grayscale_array,
 )
-from flexray_mlx._preprocessing import (
-    ImagePreprocessing as ImagePreprocessing,
-)
-from flexray_mlx._preprocessing import (
-    NormalizationScheme as NormalizationScheme,
-)
-from flexray_mlx._preprocessing import (
-    torch_quantile_linear as torch_quantile_linear,
-)
+from flexray_mlx._preprocessing import ImagePreprocessing as ImagePreprocessing
 from flexray_mlx._types import FloatArray, RunResult
 from flexray_mlx.tta import (
     Forward,
@@ -132,6 +79,7 @@ MODEL: ModelDeclaration = {
     },
 }
 
+_INPUT_ERRORS = (EOFError, Image.DecompressionBombError, OSError, ValueError, InvalidDicomError)
 MODEL_GRID = (256, 256)
 PREDICTION_SCHEMA = "flexray_mlx.prediction.v2"
 DISPLAY_NAME = "source_image.png"
@@ -290,22 +238,6 @@ def _predict(
             len(views) * len(bundles),
         )
     return probabilities[0]
-
-
-def _input_errors() -> tuple[type[BaseException], ...]:
-    """Exceptions meaning an unreadable input; pydicom's parse error only if installed."""
-    errors: tuple[type[BaseException], ...] = (
-        EOFError,
-        Image.DecompressionBombError,
-        OSError,
-        UnidentifiedImageError,
-        ValueError,
-    )
-    try:
-        from pydicom.errors import InvalidDicomError
-    except ImportError:
-        return errors
-    return (*errors, InvalidDicomError)
 
 
 def _check_options(ensemble: object, member_residency: object) -> None:
@@ -539,17 +471,6 @@ def run(
     )
 
 
-def _path_ids(paths: Sequence[Path]) -> set[Path | tuple[int, int]]:
-    """Identify resolved paths and existing hard links afresh for each radiograph."""
-    identities: set[Path | tuple[int, int]] = set()
-    for path in paths:
-        identities.add(path.resolve())
-        if path.exists():
-            info = path.stat()
-            identities.add((info.st_dev, info.st_ino))
-    return identities
-
-
 def _run_case(
     *,
     image_path: str | Path,
@@ -576,15 +497,14 @@ def _run_case(
         tta_seed=tta_seed,
         normalization_scheme=normalization_scheme,
     )
-    targets = output_targets(output_dir, _FILES, overwrite=overwrite, inputs=[source_path])
-    destinations = tuple(targets.values())
+    output_targets(output_dir, _FILES, overwrite=overwrite, inputs=[source_path])
     try:
         grayscale = load_grayscale_array(source_path)
         source = display_image_from_array(grayscale)
     except InvalidInputError:
         # InvalidInputError is a ValueError; do not re-wrap it as unreadable input.
         raise
-    except _input_errors() as error:
+    except _INPUT_ERRORS as error:
         raise InvalidInputError(f"Unreadable FleXray radiograph {source_path}: {error}") from error
 
     # Every argument and input is valid; admit MLX before downloading weights.
@@ -597,8 +517,9 @@ def _run_case(
         weights_root / "ensemble.json",
         *(weights_root / "members" / member / name for member in MEMBERS for name in BUNDLE_FILES),
     )
-    if not _path_ids(destinations).isdisjoint(_path_ids(model_assets)):
-        raise InvalidInputError("FleXray outputs must be separate from each model asset")
+    targets = output_targets(
+        output_dir, _FILES, overwrite=overwrite, inputs=(source_path, *model_assets)
+    )
     admitted = (
         admit_bundle(weights_root, ensemble=ensemble)
         if resident is None else resident.admit(weights_root, ensemble)
@@ -606,15 +527,7 @@ def _run_case(
     labels = admitted.labels
     if label_name not in labels:
         raise InvalidInputError(f"Unknown FleXray anatomy label: {label_name}")
-    metadata = read_json(admitted.bundles[0] / "preprocessing.json")
-    try:
-        preprocessing = ImagePreprocessing.from_metadata(cast(Mapping[str, object], metadata))
-    except (TypeError, ValueError) as error:
-        raise AssetNotReadyError(
-            f"Unsupported FleXray preprocessing.json: {error}",
-            reason="unsupported preprocessing.json",
-            hint=WEIGHTS_HINT,
-        ) from error
+    preprocessing = admitted.preprocessing
     if normalization_scheme is not None:
         preprocessing = replace(
             preprocessing,
@@ -629,7 +542,7 @@ def _run_case(
         )
     try:
         prepared = prepare_grayscale_array(preprocessing, grayscale, source_dtype=grayscale.dtype)
-    except _input_errors() as error:
+    except _INPUT_ERRORS as error:
         raise InvalidInputError(f"Unreadable FleXray radiograph {source_path}: {error}") from error
     del grayscale
     probabilities = _predict(

@@ -64,7 +64,7 @@ def test_metal_sigmoid_matches_torch_cpu_emulation() -> None:
     from medmlx_core import import_mlx
 
     from flexray_mlx._kernels import torch_cpu_sigmoid
-    from flexray_mlx.medmlx import multilabel_probabilities
+    from flexray_mlx._numerics import multilabel_probabilities
 
     mx = import_mlx()
     logits = np.concatenate(seeded_member_logits(2))

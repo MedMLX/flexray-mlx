@@ -9,6 +9,7 @@ from typing import cast
 
 from medmlx_core.errors import AssetNotReadyError
 
+from flexray_mlx._preprocessing import ImagePreprocessing
 from flexray_mlx._types import JsonValue
 
 MEMBERS = ("flux0375", "flux000", "flux025", "flux050", "flux075")
@@ -28,16 +29,18 @@ WEIGHTS_HINT = (
 
 @dataclass(frozen=True, slots=True)
 class AdmittedBundle:
-    """Admitted ensemble members and their shared label names.
+    """Admitted ensemble members and their shared metadata.
 
     Attributes:
         bundles: Member directories under ``<root>/members``: the flagship only, or
             all five in ``MEMBERS`` order.
-        labels: The 61 label names; a label's position is its probability channel.
+        labels: The 61 label names in probability channel order.
+        preprocessing: Shared settings before any per-image overrides.
     """
 
     bundles: tuple[Path, ...]
     labels: tuple[str, ...]
+    preprocessing: ImagePreprocessing
 
 
 def missing_asset(path: Path) -> AssetNotReadyError:
@@ -127,7 +130,7 @@ def admit_bundle(root: Path, *, ensemble: bool) -> AdmittedBundle:
                 raise missing_asset(bundle / name)
         schema = read_json(bundle / "label_schema.json")
         preprocessing = read_json(bundle / "preprocessing.json")
-        if reference_schema is None:
+        if bundle == bundles[0]:
             reference_schema, reference_preprocessing = schema, preprocessing
         elif schema != reference_schema or preprocessing != reference_preprocessing:
             raise AssetNotReadyError(
@@ -149,4 +152,14 @@ def admit_bundle(root: Path, *, ensemble: bool) -> AdmittedBundle:
             reason="invalid label_schema.json",
             hint=WEIGHTS_HINT,
         )
-    return AdmittedBundle(bundles=bundles, labels=labels)
+    try:
+        if not isinstance(reference_preprocessing, dict):
+            raise ValueError("expected a JSON object")
+        settings = ImagePreprocessing.from_metadata(reference_preprocessing)
+    except (TypeError, ValueError) as error:
+        raise AssetNotReadyError(
+            f"Unsupported FleXray preprocessing.json: {error}",
+            reason="unsupported preprocessing.json",
+            hint=WEIGHTS_HINT,
+        ) from error
+    return AdmittedBundle(bundles=bundles, labels=labels, preprocessing=settings)

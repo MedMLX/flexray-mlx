@@ -218,7 +218,18 @@ def load_grayscale_array(path: str | Path) -> RealArray:
 
 
 def display_image_from_array(array: RealArray) -> Image.Image:
-    """Render one decoded 2D grayscale radiograph as an 8-bit display image."""
+    """Return the source radiograph as an 8-bit grayscale image on its own pixel grid.
+
+    This is the image the exported mask overlays; it is not the model input.
+    8-bit files and signed integers of 16 bits or fewer are scaled by their dtype
+    range. A 16-bit unsigned image is divided by 2^k - 1 for the smallest k in
+    8, 10, 12, 14 or 16 that holds its maximum, with no minimum subtraction. Wider
+    integers, and floats outside [0, 1], are scaled by min-max. DICOM is min-max
+    scaled on load.
+
+    Raises:
+        InvalidInputError: The image is not 2D after grayscale conversion.
+    """
     if array.dtype.kind == "u" and array.dtype.itemsize == 2:
         # Divide by the full range of the smallest standard bit depth holding the data.
         peak = int(array.max())
@@ -233,23 +244,6 @@ def display_image_from_array(array: RealArray) -> Image.Image:
     if np.issubdtype(array.dtype, np.floating) and (values.min() < 0 or values.max() > 1):
         values = scale_to_unit_range(values)
     return Image.fromarray(np.rint(values * 255).astype(np.uint8))
-
-
-def display_image(path: Path) -> Image.Image:
-    """Return the source radiograph as an 8-bit grayscale image on its own pixel grid.
-
-    This is the image the exported mask overlays; it is not the model input.
-    8-bit files and signed integers of 16 bits or fewer are scaled by their dtype
-    range. A 16-bit unsigned image is divided by 2^k - 1 for the smallest k in
-    8, 10, 12, 14 or 16 that holds its maximum, with no minimum subtraction. Wider
-    integers, and floats outside [0, 1], are scaled by min-max. DICOM is min-max
-    scaled on load.
-
-    Raises:
-        InvalidInputError: The image is not 2D after grayscale conversion.
-    """
-
-    return display_image_from_array(load_grayscale_array(path))
 
 
 def restore_mask(

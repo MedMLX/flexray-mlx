@@ -71,7 +71,6 @@ def _sigmoid_kernel(mx: MlxRuntime) -> MetalKernel:
         input_names=["logits", "flipped"],
         output_names=["out"],
         source=_SLEEF_SIGMOID,
-        compile_options={"math_mode": "safe"},
     )
 
 
