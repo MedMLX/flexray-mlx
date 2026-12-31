@@ -88,9 +88,10 @@ each member that runs.
   images; the PNGs are a MedMLX addition. The mask is thresholded first, then resized
   with nearest neighbor to the padded canvas and unpadded, which inverts the
   preprocessing geometry, so no new decisions come from interpolation.
-- **Return value:** `{"outputs": {...}, "artifacts": {...}, "details": {...}}`. `artifacts` marks
-  the mask as a binary mask named for `label_name` on the input's pixel grid, and the probabilities
-  as a field on the model grid; run metadata is in `details`.
+- **Return value** — `result["outputs"]` holds the paths under `mask`, `preview`,
+  `probabilities` and `metadata`. Use `mask` for an overlay on the original image.
+  The probability array uses the padded model grid. `result["artifacts"]` describes
+  each grid and `result["details"]` holds run metadata.
 
 | Error | Raised when |
 | :--- | :--- |
