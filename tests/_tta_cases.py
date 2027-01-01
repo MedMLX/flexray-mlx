@@ -9,7 +9,6 @@ from _arrays import FloatArray
 from _runner_cases import radiograph
 
 WEIGHT_SEEDS = (1729, 1730, 1731, 1732, 1733)
-INPUT_SEED = 2718
 TTA_CASES = (
     ("zero", 0, 0, 1, "none"),
     ("plain", 0, 1, 1, "none"),

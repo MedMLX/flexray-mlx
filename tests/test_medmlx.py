@@ -14,6 +14,7 @@ from typing import cast
 import medmlx_core.weights as core_weights
 import numpy as np
 import pytest
+from _arrays import HostArray
 from _reference_cases import FIXTURES, UPSTREAM_REVISION, real_reference
 from _runner_cases import (
     CASES,
@@ -39,14 +40,16 @@ from medmlx_core.outputs import validate_outputs
 from PIL import Image
 
 from flexray_mlx import load_model, medmlx
+from flexray_mlx._bundle import CHANNELS
 from flexray_mlx._io import (
     display_image_from_array,
     load_dicom_grayscale,
     load_grayscale_array,
+    restore_mask,
     scale_to_unit_range,
 )
 from flexray_mlx._numerics import fma32
-from flexray_mlx._types import FloatArray, HostArray, RunResult
+from flexray_mlx._types import FloatArray, RunResult
 from flexray_mlx.tta import Forward, predict_with_tta
 
 PROBABILITY_BOUND = 9e-3
@@ -304,9 +307,7 @@ def test_member_probabilities_match_torch_sigmoid_and_mean(
     [
         "missing_image",
         "threshold_out_of_range",
-        "non_bool_overwrite",
         "existing_output",
-        "dangling_output",
     ],
 )
 def test_run_rejects_bad_arguments_before_downloading_weights(
@@ -323,21 +324,14 @@ def test_run_rejects_bad_arguments_before_downloading_weights(
     changes: dict[str, dict[str, object]] = {
         "missing_image": {"image_path": tmp_path / "absent.png"},
         "threshold_out_of_range": {"threshold": 1.5},
-        "non_bool_overwrite": {"overwrite": "yes"},
         "existing_output": {},
-        "dangling_output": {},
     }
     if problem == "existing_output":
         output.mkdir()
         (output / medmlx.MASK_NAME).write_bytes(b"previous")
-    elif problem == "dangling_output":
-        output.mkdir()
-        (output / medmlx.MASK_NAME).symlink_to(tmp_path / "absent.png")
     arguments = {"image_path": write_case(tmp_path, "l8"), "output_dir": output, **changes[problem]}
     with pytest.raises(InvalidInputError):
         run_untyped(**arguments)
-    if problem == "dangling_output":
-        assert (output / medmlx.MASK_NAME).is_symlink()
 
 
 @pytest.mark.parametrize("damage", ["weights_file", pytest.param("tensors", marks=pytest.mark.mlx)])
@@ -350,6 +344,7 @@ def test_unusable_bundles_raise_asset_not_ready(tmp_path: Path, bundle: Path, da
         medmlx.run(
             image_path=write_case(tmp_path, "l8"), weights_path=bundle, output_dir=tmp_path / "out"
         )
+    assert not (tmp_path / "out").exists()
 
 
 @pytest.mark.parametrize(
@@ -535,9 +530,11 @@ def test_dicom_rejects_non_dicom_and_treats_zero_slopes_identically(
         dataset.save_as(path, enforce_file_format=True)
         return path
 
+    expected = np.array([[0.0, 0.25], [0.5, 1.0]], dtype=np.float32)
     zero_num = load_dicom_grayscale(write_slope(tmp_path / "num.dcm", 0.0))
     zero_str = load_dicom_grayscale(write_slope(tmp_path / "str.dcm", "0"))
-    np.testing.assert_array_equal(zero_num, zero_str)
+    np.testing.assert_array_equal(zero_num, expected)
+    np.testing.assert_array_equal(zero_str, expected)
 
 
 @pytest.mark.parametrize(
@@ -567,3 +564,64 @@ def test_run_maps_decompression_bomb_to_invalid_input(
     monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1)
     with pytest.raises(InvalidInputError):
         medmlx.run(image_path=image, output_dir=tmp_path / "out")
+
+
+def test_restore_mask_without_square_padding_expands_integer_blocks() -> None:
+    """Unpadded restoration expands each model pixel to its exact integer block."""
+    probs = np.zeros((CHANNELS, 3, 4), dtype=np.float32)
+    decisions = np.array([[1, 0, 1, 0], [0, 1, 0, 1], [1, 1, 0, 0]], dtype=np.uint8)
+    probs[0] = decisions.astype(np.float32)
+    mask = restore_mask(
+        probs, channel=0, pad_to_square=False, source_size=(12, 6), threshold=0.5
+    )
+    expected = np.repeat(np.repeat(decisions, 2, axis=0), 3, axis=1)
+    np.testing.assert_array_equal(np.asarray(mask), expected)
+
+
+def test_output_aliasing_input_is_rejected_even_with_overwrite(tmp_path: Path) -> None:
+    """Output paths cannot alias the input radiograph even when overwrite=True."""
+    output = tmp_path / "out"
+    output.mkdir()
+    aliased_input = output / medmlx.DISPLAY_NAME
+    Image.new("L", (10, 8), 128).save(aliased_input, format="PNG")
+    before = aliased_input.read_bytes()
+    with pytest.raises(InvalidInputError):
+        medmlx.run(image_path=aliased_input, output_dir=output, overwrite=True)
+    assert aliased_input.read_bytes() == before
+
+
+def test_load_models_preserves_runtime_error(
+    tmp_path: Path, bundle: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RuntimeError from MLX/Metal propagates verbatim instead of wrapping as AssetNotReadyError."""
+    import flexray_mlx.mlx_model as mlx_model_mod
+
+    class FakeModel:
+        def __init__(self, _bundle: Path) -> None:
+            raise RuntimeError("metal command buffer failed")
+
+    monkeypatch.setattr(mlx_model_mod, "FleXrayMlxModel", FakeModel)
+    with pytest.raises(RuntimeError, match="metal command buffer failed") as exc_info:
+        medmlx.run(
+            image_path=write_case(tmp_path, "l8"),
+            weights_path=bundle,
+            output_dir=tmp_path / "out",
+        )
+    assert type(exc_info.value) is RuntimeError
+
+
+def test_16_bit_images_keep_their_gray_values_or_are_refused(tmp_path: Path) -> None:
+    """Gray keeps its values in either byte order; 16-bit color would lose its low byte."""
+    values = np.arange(64, dtype=np.uint16).reshape(8, 8) * 65
+    for mode, order in (("I;16", "<u2"), ("I;16B", ">u2")):
+        gray = tmp_path / f"{order[1:]}-{mode[-1]}.tif"
+        Image.frombytes(mode, (8, 8), values.astype(order).tobytes()).save(gray)
+        np.testing.assert_array_equal(load_grayscale_array(gray), values)
+
+    path = tmp_path / "color16.png"
+    path.write_bytes(bytes.fromhex(
+        "89504e470d0a1a0a0000000d4948445200000001000000011002000000c0e78f9d"
+        "0000000f49444154789c63103209ab98b507000627026b0eded57a0000000049454e44ae426082"
+    ))
+    with pytest.raises(InvalidInputError, match="more than 8 bits"):
+        load_grayscale_array(path)

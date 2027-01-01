@@ -8,10 +8,8 @@ import numpy as np
 from medmlx_core.outputs import RunResult as _RunResult
 from numpy.typing import NDArray
 
-type HostArray = NDArray[np.generic]
 type RealArray = NDArray[np.bool_ | np.integer | np.floating]
 type FloatArray = NDArray[np.float32]
-type DoubleArray = NDArray[np.float64]
 type BoolArray = NDArray[np.bool_]
 type IntArray = NDArray[np.int64]
 type UIntArray = NDArray[np.uint32]
