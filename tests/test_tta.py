@@ -8,6 +8,7 @@ from typing import cast
 
 import numpy as np
 import pytest
+from _arrays import HostArray
 from _reference_cases import FIXTURES, UPSTREAM_REVISION, real_reference
 from _runner_cases import (
     MEMBERS,
@@ -21,7 +22,7 @@ from PIL import Image
 from flexray_mlx import medmlx
 from flexray_mlx._preprocessing import NormalizationScheme
 from flexray_mlx._random import TorchRandom
-from flexray_mlx._types import HostArray, RealArray
+from flexray_mlx._types import RealArray
 from flexray_mlx.tta import augment_batch, clahe, predict_with_tta
 
 
