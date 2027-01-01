@@ -7,7 +7,7 @@ Segment anatomical structures in radiographs.
 [![PyPI](https://img.shields.io/pypi/v/flexray-mlx)](https://pypi.org/project/flexray-mlx/)
 [![Python](https://img.shields.io/pypi/pyversions/flexray-mlx)](https://pypi.org/project/flexray-mlx/)
 [![Downloads](https://raw.githubusercontent.com/MedMLX/.github/badges/flexray-mlx.svg)](https://github.com/MedMLX/.github/blob/badges/README.md)
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue)](https://github.com/MedMLX/flexray-mlx/blob/v0.4.1/LICENSE)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue)](https://github.com/MedMLX/flexray-mlx/blob/v0.5.0/LICENSE)
 [![Apple Silicon](https://img.shields.io/badge/Apple_Silicon-MLX-black?logo=apple)](https://github.com/ml-explore/mlx)
 [![Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97_Hugging_Face-weights-yellow)](https://huggingface.co/MedMLX/flexray-mlx)
 [![MedMLX](https://img.shields.io/badge/MedMLX-A51C30)](https://github.com/MedMLX/medmlx)
@@ -36,7 +36,7 @@ create a virtual environment with [uv](https://docs.astral.sh/uv/getting-started
 ```bash
 uv venv --python 3.13
 source .venv/bin/activate
-uv pip install "flexray-mlx>=0.4.1"
+uv pip install "flexray-mlx>=0.5.0"
 ```
 
 ## Run
@@ -65,7 +65,7 @@ each member that runs.
 
 | Argument | Meaning |
 | --- | --- |
-| `image_path` | One radiograph: an image Pillow reads (PNG, TIFF, ...) or a single-frame 2D DICOM. 16-bit images must be grayscale: the unreleased development version rejects 16-bit color, while 0.4.1 reads only its high byte |
+| `image_path` | One radiograph: an image Pillow reads (PNG, TIFF, ...) or a single-frame 2D DICOM. 16-bit images must be grayscale; 16-bit color is rejected |
 | `output_dir` | Output directory, created if missing |
 | `weights_path` | Optional bundle folder, as above |
 | `label_name` | Structure to threshold into the mask, `lungs` by default (any label, such as `heart`, `rib_5` or `vertebra_l1`) |
@@ -163,7 +163,7 @@ For the CLI and MCP server, install the `segment` group in an isolated tool
 environment. Skip the install if you already have `medmlx[all,mcp]`.
 
 ```sh
-uv tool install --python 3.13 "medmlx[segment,mcp]>=0.17.0"
+uv tool install --python 3.13 "medmlx[segment,mcp]>=0.18.0"
 medmlx doctor flexray
 medmlx describe flexray
 ```
@@ -176,4 +176,4 @@ medmlx run flexray image_path=chest.png output_dir=outputs/cli-xray
 
 ## License
 
-[Apache-2.0](https://github.com/MedMLX/flexray-mlx/blob/v0.4.1/LICENSE). See [third-party notices](https://github.com/MedMLX/flexray-mlx/blob/v0.4.1/THIRD_PARTY_NOTICES.md). Model weights retain their publisher terms. FleXray weights are noncommercial (CC-BY-NC-4.0).
+[Apache-2.0](https://github.com/MedMLX/flexray-mlx/blob/v0.5.0/LICENSE). See [third-party notices](https://github.com/MedMLX/flexray-mlx/blob/v0.5.0/THIRD_PARTY_NOTICES.md). Model weights retain their publisher terms. FleXray weights are noncommercial (CC-BY-NC-4.0).
