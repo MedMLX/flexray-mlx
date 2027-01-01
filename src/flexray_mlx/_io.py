@@ -85,7 +85,8 @@ def load_dicom_grayscale(path: str | Path) -> FloatArray:
     treated as color.
 
     Raises:
-        ValueError: The file has no pixel data or is not a single-frame 2D image.
+        ValueError: The file has no pixel data that pydicom can decode, or is not a
+            single-frame 2D image.
     """
 
     dataset = cast("DicomRuntime", pydicom).dcmread(str(path))
@@ -93,7 +94,11 @@ def load_dicom_grayscale(path: str | Path) -> FloatArray:
         raise ValueError(f"DICOM file has no pixel data: {path}.")
     if int(getattr(dataset, "NumberOfFrames", 1) or 1) > 1:
         raise ValueError(f"Only single-frame 2D DICOM images are supported: {path}.")
-    pixels: RealArray = np.asarray(dataset.pixel_array)
+    try:
+        pixels: RealArray = np.asarray(dataset.pixel_array)
+    except (AttributeError, RuntimeError) as error:
+        # A required image tag is missing, or no installed decoder reads the compression.
+        raise ValueError(f"Cannot decode DICOM pixels in {path}: {error}") from error
     if pixels.ndim == 3 and pixels.shape[-1] in {3, 4}:
         rgb = pixels[..., :3].astype(np.float64, copy=False)
         pixels = rgb[..., 0] * 0.299 + rgb[..., 1] * 0.587 + rgb[..., 2] * 0.114

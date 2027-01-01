@@ -335,11 +335,15 @@ class FleXrayModel:
         self.close()
 
     def close(self) -> None:
-        """Release the networks. Later calls to run raise RuntimeError."""
+        """Release the networks and MLX's freed buffers. Later calls to run raise RuntimeError."""
         if self._resident is not None:
+            # Networks load only after a bundle is admitted, which follows the MLX import.
+            used = self._resident.bundle is not None
             # A caller retaining a rejected case's traceback still holds the state.
             self._resident.models = None
             self._resident = None
+            if used:
+                import_mlx().clear_cache()
 
     def run(
         self,
@@ -451,8 +455,8 @@ def run(
         model-grid pixels (exclusive bottom/right) and the mask pixel count.
 
     Raises:
-        InvalidInputError: Missing or unreadable input, a non-2D DICOM, an
-            unknown label, an out-of-range threshold, invalid TTA,
+        InvalidInputError: Missing or unreadable input, a 16-bit color image, a
+            non-2D DICOM, an unknown label, an out-of-range threshold, invalid TTA,
             normalization or residency settings, outputs that alias an input, model asset or
             each other, or existing outputs without ``overwrite``.
         AssetNotReadyError: Missing or unreadable assets, an incompatible bundle

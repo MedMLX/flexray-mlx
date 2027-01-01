@@ -30,6 +30,7 @@ from _runner_cases import (
     seeded_probabilities,
     source_grid,
     write_case,
+    write_dicom,
     write_release_bundle,
 )
 from _tta_cases import SeededForward
@@ -406,6 +407,19 @@ def test_loaded_model_keeps_weights_and_resets_case_settings(
         assert Path(result["outputs"][key]).read_bytes() == Path(fresh["outputs"][key]).read_bytes()
 
 
+@pytest.mark.mlx
+def test_closed_model_leaves_no_cached_buffers(tmp_path: Path) -> None:
+    """Closing returns the freed weights to the system instead of MLX's buffer cache."""
+    from medmlx_core import import_mlx
+
+    mx = import_mlx()
+    weights = write_release_bundle(tmp_path / "flexray", weight_seed=0)
+    with load_model(weights_path=weights) as model:
+        model.run(image_path=write_case(tmp_path, "l8"), output_dir=tmp_path / "out")
+        assert mx.get_cache_memory() > 0
+    assert mx.get_cache_memory() == 0
+
+
 @pytest.mark.parametrize("asset", ["model.safetensors", "preprocessing.json"])
 def test_loaded_model_rechecks_files_before_overwrite(
     tmp_path: Path, bundle: Path, stub_network: FloatArray, asset: str
@@ -524,6 +538,25 @@ def test_dicom_rejects_non_dicom_and_treats_zero_slopes_identically(
     zero_num = load_dicom_grayscale(write_slope(tmp_path / "num.dcm", 0.0))
     zero_str = load_dicom_grayscale(write_slope(tmp_path / "str.dcm", "0"))
     np.testing.assert_array_equal(zero_num, zero_str)
+
+
+@pytest.mark.parametrize(
+    ("syntax", "omit"),
+    [
+        # pydicom has no decoder for JPIP Referenced pixel data.
+        pytest.param("1.2.840.10008.1.2.4.94", None, id="compression"),
+        pytest.param("1.2.840.10008.1.2.1", "BitsAllocated", id="missing-tag"),
+    ],
+)
+def test_run_reports_undecodable_dicom_pixels_as_invalid_input(
+    tmp_path: Path, syntax: str, omit: str | None
+) -> None:
+    """A compression without a decoder or a missing image tag is an input error."""
+    path = tmp_path / "scan.dcm"
+    pixels = np.arange(16, dtype=np.uint16).reshape(4, 4)
+    write_dicom(path, pixels, modality="CR", monochrome1=False, syntax=syntax, omit=omit)
+    with pytest.raises(InvalidInputError, match="Cannot decode DICOM pixels"):
+        medmlx.run(image_path=path, output_dir=tmp_path / "out")
 
 
 def test_run_maps_decompression_bomb_to_invalid_input(

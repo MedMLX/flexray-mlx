@@ -110,15 +110,24 @@ def radiograph(height: int, width: int) -> DoubleArray:
         return np.asarray(image, dtype=np.float64) / 255.0
 
 
-def _write_dicom(path: Path, pixels: HostArray, *, modality: str, monochrome1: bool) -> None:
-    """Wrap the sourced pixels in DICOM for runner preparation tests."""
+def write_dicom(
+    path: Path,
+    pixels: HostArray,
+    *,
+    modality: str,
+    monochrome1: bool,
+    syntax: str = "1.2.840.10008.1.2.1",
+    omit: str | None = None,
+) -> None:
+    """Wrap the sourced pixels in DICOM, in one transfer syntax and optionally without a tag."""
     from pydicom.dataset import Dataset, FileMetaDataset
-    from pydicom.uid import ExplicitVRLittleEndian
+    from pydicom.encaps import encapsulate
+    from pydicom.uid import UID
 
     meta = FileMetaDataset()
     meta.add_new(0x00020002, "UI", "1.2.840.10008.5.1.4.1.1.1.1")
     meta.add_new(0x00020003, "UI", "1.2.826.0.1.3680043.8.498.17")
-    meta.TransferSyntaxUID = ExplicitVRLittleEndian
+    meta.TransferSyntaxUID = UID(syntax)
     dataset = Dataset()
     dataset.file_meta = meta
     dataset.SOPClassUID = meta.MediaStorageSOPClassUID
@@ -133,7 +142,14 @@ def _write_dicom(path: Path, pixels: HostArray, *, modality: str, monochrome1: b
     dataset.PixelRepresentation = 0
     dataset.RescaleSlope = "0.5"
     dataset.RescaleIntercept = "-20"
-    dataset.PixelData = np.ascontiguousarray(pixels, dtype="<u2").tobytes()
+    data = np.ascontiguousarray(pixels, dtype="<u2").tobytes()
+    if meta.TransferSyntaxUID.is_compressed:
+        dataset.add_new(0x7FE00010, "OB", encapsulate([data]))
+        dataset["PixelData"].is_undefined_length = True
+    else:
+        dataset.add_new(0x7FE00010, "OW", data)
+    if omit is not None:
+        delattr(dataset, omit)
     dataset.save_as(path, enforce_file_format=True)
 
 
@@ -184,15 +200,15 @@ def write_case(directory: Path, name: str) -> Path:
     elif name == "dicom_cr":
         path = directory / "cr.dcm"
         pixels = np.rint(radiograph(45, 38) * 4095).astype(np.uint16)
-        _write_dicom(path, pixels, modality="CR", monochrome1=True)
+        write_dicom(path, pixels, modality="CR", monochrome1=True)
     elif name == "dicom_noext":
         path = directory / "dx_without_suffix"
         pixels = np.rint(radiograph(31, 44) * 4000).astype(np.uint16)
-        _write_dicom(path, pixels, modality="DX", monochrome1=False)
+        write_dicom(path, pixels, modality="DX", monochrome1=False)
     elif name == "dicom_ct":
         path = directory / "ct.dcm"
         pixels = np.rint(radiograph(16, 16) * 4000).astype(np.uint16)
-        _write_dicom(path, pixels, modality="CT", monochrome1=False)
+        write_dicom(path, pixels, modality="CT", monochrome1=False)
     else:
         raise KeyError(name)
     return path

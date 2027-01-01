@@ -56,8 +56,8 @@ Use `label_name` to select a structure.
 | `True` | Averages all five members |
 
 Both modes use one download from `MedMLX/flexray-mlx` on first use, which holds all five
-members; `medmlx setup flexray` downloads it ahead of time. A local `weights_path` folder
-holds `ensemble.json` and
+members; `medmlx setup flexray`, from the [MedMLX](https://github.com/MedMLX/flexray-mlx#use-with-medmlx)
+install, downloads it ahead of time. A local `weights_path` folder holds `ensemble.json` and
 `members/<member>/{config.yml,label_schema.json,model.safetensors,preprocessing.json}` for
 each member that runs.
 
@@ -65,7 +65,7 @@ each member that runs.
 
 | Argument | Meaning |
 | --- | --- |
-| `image_path` | One radiograph: an image Pillow reads (PNG, TIFF, ...) or a single-frame 2D DICOM. 16-bit images must be grayscale |
+| `image_path` | One radiograph: an image Pillow reads (PNG, TIFF, ...) or a single-frame 2D DICOM. 16-bit images must be grayscale: the unreleased development version rejects 16-bit color, while 0.4.1 reads only its high byte |
 | `output_dir` | Output directory, created if missing |
 | `weights_path` | Optional bundle folder, as above |
 | `label_name` | Structure to threshold into the mask, `lungs` by default (any label, such as `heart`, `rib_5` or `vertebra_l1`) |
